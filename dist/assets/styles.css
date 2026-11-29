@@ -420,3 +420,6 @@ dialog::backdrop {background:#15213265}
 .quote-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.35rem .55rem}
 .quote-symbols {max-width:100%;flex-wrap:wrap}
 .quote-symbols button {font-variant-numeric:tabular-nums}
+
+.quote-card .chart-bottom {flex-wrap:wrap}
+.quote-actions {display:flex;align-items:center;gap:.7rem;margin-inline-start:auto}

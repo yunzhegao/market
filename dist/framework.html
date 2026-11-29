@@ -7,14 +7,14 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>回调观察框架 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=etf-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=etf-detail-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/initial-data.js?v=etf-1"></script>
   <script defer src="./assets/initial-live.js"></script>
   <script defer src="./assets/daily-observations.js"></script>
   <script defer src="./assets/market-plot.js"></script>
   <script defer src="./assets/market-trend.js"></script>
-  <script defer src="./assets/app.js?v=etf-1"></script>
+  <script defer src="./assets/app.js?v=etf-detail-1"></script>
   <script defer src="./assets/indicators.js?v=etf-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
@@ -54,7 +54,7 @@
       <div class="quote-info">
         <div class="quote-main">
           <div class="quote-heading">
-            <div class="quote-name"><h2 id="quote-title"><button class="indicator-trigger" id="quote-symbol" type="button" data-indicator="SPYM" aria-haspopup="dialog">SPYM</button></h2><span class="subtle-link" id="quote-exchange">NYSE Arca</span></div>
+            <div class="quote-name"><h2 id="quote-title"><button class="indicator-trigger" id="quote-symbol" type="button" data-indicator="SPYM" aria-haspopup="dialog" aria-controls="indicator-detail">SPYM</button></h2><span class="subtle-link" id="quote-exchange">NYSE Arca</span></div>
             <div class="segments quote-symbols" role="group" aria-label="切换主行情 ETF">
               <button type="button" data-quote-symbol="SPYM" aria-pressed="true">SPYM</button>
               <button type="button" data-quote-symbol="SPY" aria-pressed="false">SPY</button>
@@ -99,7 +99,13 @@
         <div id="spym-trend-switches" class="trend-switches" role="group" aria-label="叠加日线均线" hidden></div>
         <div class="chart" id="price-chart" tabindex="0" role="group" aria-label="SPYM 价格图，使用左右方向键查看各交易日"></div>
         <p class="chart-empty" id="chart-empty" hidden>当前区间暂无可用行情。</p>
-        <div class="chart-bottom"><span id="chart-unit">美东时间</span><button class="text-button" type="button" data-dialog="history">行情明细</button></div>
+        <div class="chart-bottom">
+          <span id="chart-unit">美东时间</span>
+          <div class="quote-actions">
+            <button class="text-button" id="quote-detail" type="button" data-indicator="SPYM" aria-haspopup="dialog" aria-controls="indicator-detail" aria-label="查看详情 · SPYM">查看详情</button>
+            <button class="text-button" type="button" data-dialog="history" aria-haspopup="dialog" aria-controls="history">行情明细</button>
+          </div>
+        </div>
       </div>
     </section>
       <article class="signal-card signal-vix panel">

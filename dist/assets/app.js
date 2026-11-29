@@ -215,6 +215,9 @@ function renderQuote() {
   const trigger = byId("quote-symbol");
   trigger.dataset.indicator = symbol;
   trigger.textContent = symbol;
+  const detail = byId("quote-detail");
+  detail.dataset.indicator = symbol;
+  detail.setAttribute("aria-label","查看详情 · "+symbol);
   htmlText("quote-exchange",focusEtfs[symbol]);
   for (const button of document.querySelectorAll("[data-quote-symbol]")) {
     button.setAttribute("aria-pressed",String(button.dataset.quoteSymbol===symbol));
