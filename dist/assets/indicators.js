@@ -478,7 +478,7 @@ function sparkPoint(trigger, index, event) {
 }
 
 function openFocusChartDetail(event) {
-  if (!focusChart.plot || focusChart.plot.candle) return;
+  if (!focusChart.plot) return;
   if (event.type==="keydown") {
     if (event.key!=="Enter" || event.repeat) return;
     event.preventDefault();

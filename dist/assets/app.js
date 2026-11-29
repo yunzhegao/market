@@ -525,7 +525,7 @@ function renderChart() {
     history: daily ? rows : active,
     overlays: daily && adjusted ? trendOverlays(trend, active, state.mode === "candle") : [],
   });
-  const opensDetail = focusChart.plot && !focusChart.plot.candle;
+  const opensDetail = Boolean(focusChart.plot);
   target.setAttribute("aria-label",symbol+" 价格图，左右方向键查看点位"+(opensDetail ? "，按 Enter 键打开详情" : ""));
   target.setAttribute("aria-haspopup",opensDetail ? "dialog" : "false");
   byId("chart-empty").hidden = Boolean(focusChart.plot);
