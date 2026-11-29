@@ -74,7 +74,10 @@ function realRiskAssumptions(asOf) {
 }
 
 function realRiskMetrics(id, rows) {
-  by(id).innerHTML = rows.map(([label,value]) => "<div><dt>" + esc(label) + "</dt><dd>" + esc(value) + "</dd></div>").join("");
+  by(id).innerHTML = rows.map(([label,value,change]) => {
+    const color = tone(change);
+    return "<div><dt>" + esc(label) + "</dt><dd" + (color ? ' class="' + color + '"' : "") + ">" + esc(value) + "</dd></div>";
+  }).join("");
 }
 
 function realRiskCurrency(value) {
@@ -141,13 +144,14 @@ function renderRealRisk(book) {
   by("real-risk-metrics").hidden = !ready;
   by("real-risk-series").hidden = !ready;
   if (!ready) return;
+  const intervalReturn = (series.latest.value / series.rows[0].value - 1) * 100;
   realRiskMetrics("real-risk-metrics", [
     ["最新核对净值",realRiskCurrency(series.latest.nav)],
     ["净值指数高点",fmt(series.peak.value) + " · " + series.peak.date],
     ["折算净值高点",realRiskCurrency(series.equivalentPeak)],
     ["实盘当前回撤",performancePercent(series.latest.drawdown)],
     ["实盘观测最大回撤",performancePercent(series.maxDrawdown)],
-    ["区间净值收益",performanceSigned(series.latest.value / series.rows[0].value - 1)],
+    ["区间净值收益",pctText(intervalReturn),intervalReturn],
   ]);
   renderRealRiskChart();
 }

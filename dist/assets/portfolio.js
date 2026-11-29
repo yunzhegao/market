@@ -315,9 +315,10 @@ function showHoldings(report) {
 }
 
 function showAttribution(report) {
-  const rows = mergeAssets(report.values).filter(row=>fnum(row.totalImpact));
-  const gain = rows.filter(row=>row.totalImpact>0).sort((a,b)=>b.totalImpact-a.totalImpact).slice(0,4);
-  const loss = rows.filter(row=>row.totalImpact<0).sort((a,b)=>a.totalImpact-b.totalImpact).slice(0,4);
+  const rows = mergeAssets(report.values).filter(row=>fnum(row.totalImpact) && Math.abs(row.totalImpact)>=.005)
+    .sort((a,b)=>b.totalImpact-a.totalImpact);
+  const gain = rows.filter(row=>row.totalImpact>0).slice(0,4);
+  const loss = rows.filter(row=>row.totalImpact<0).slice(-4);
   const entries = [...gain,...loss].map(row=>[row.kind==="cash" ? row.currency+" 现金" : row.symbol,row.totalImpact]);
   by("pnl-label").textContent = portfolio.base;
   by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",report.fxImpact]].map(([label,value])=>
