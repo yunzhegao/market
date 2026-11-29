@@ -7,24 +7,24 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>个人投资组合分析 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=simulation-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=grid-1">
+  <link rel="stylesheet" href="./assets/workspace.css?v=grid-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=simulation-1"></script>
-  <script defer src="./assets/workspace.js?v=simulation-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=grid-1"></script>
+  <script defer src="./assets/workspace.js?v=grid-1"></script>
   <script defer src="./assets/allocation.js?v=crypto-1"></script>
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
-  <script defer src="./assets/performance-model.js?v=risk-1"></script>
-  <script defer src="./assets/portfolio-performance.js?v=statement-performance-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=simulation-1"></script>
+  <script defer src="./assets/performance-model.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-performance.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=grid-1"></script>
   <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
-  <script defer src="./assets/portfolio-targets.js?v=simulation-1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=simulation-1"></script>
-  <script defer src="./assets/portfolio.js?v=simulation-1"></script>
+  <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio.js?v=grid-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -151,8 +151,8 @@
         <p class="work-note" id="nav-history-method">虚线标记回算。缺少行情或汇率的日期留空。净值含出入金。</p>
       </section>
       <div class="work-stack" id="portfolio-details">
-        <div class="portfolio-layout">
-          <section class="panel work-panel" aria-labelledby="allocation-title">
+        <div class="layout-grid">
+          <section class="panel work-panel grid-wide" aria-labelledby="allocation-title">
             <div class="section-line">
               <h2 id="allocation-title">组合分布与涨跌</h2>
               <div class="page-tools">
@@ -168,9 +168,11 @@
             <div id="allocation-panels" class="allocation-panels"></div>
             <p class="work-note allocation-note" id="allocation-note">内圈为分类，外圈为持仓。涨跌和变动贡献按显示币种计算，含汇率影响。</p>
           </section>
-          <section class="panel work-panel" aria-labelledby="returns-title">
+          <section class="panel work-panel grid-narrow" aria-labelledby="returns-title">
             <div class="section-line"><h2 id="returns-title">行情变动归因</h2><span id="pnl-label"></span></div>
-            <div class="impact-grid" id="portfolio-attribution"></div>
+            <dl id="portfolio-attribution-totals" class="horizontal-metrics"></dl>
+            <div id="portfolio-attribution"></div>
+            <div class="attribution-accounts"><h3>分账户资产规模</h3><div class="work-table-wrap"><table class="work-table" id="attribution-account-table"></table></div></div>
           </section>
         </div>
           <section class="panel work-panel" aria-labelledby="holdings-title">
@@ -179,8 +181,8 @@
             <div class="work-table-wrap"><table class="work-table" id="holdings-table"></table></div>
             <div id="account-total" class="account-totals"></div>
           </section>
-        <div class="portfolio-exposures">
-          <section class="panel work-panel" aria-labelledby="exposure-title">
+        <div class="layout-grid">
+          <section class="panel work-panel grid-half" aria-labelledby="exposure-title">
             <div class="section-line"><div class="exposure-heading"><h2 id="exposure-title">个股穿透敞口</h2><span id="lookthrough-coverage" class="coverage-label"></span></div><button type="button" id="edit-exposure" class="text-button">编辑 ETF 成分权重</button></div>
             <div class="work-table-wrap"><table class="work-table" id="lookthrough-table"></table></div>
             <p class="work-note" id="lookthrough-note"></p>
@@ -191,7 +193,7 @@
               <p class="work-note">现货 ETF 按市值估算对应的币种敞口。加密相关股票单列经营或融资风险。</p>
             </details>
           </section>
-          <section class="panel work-panel" aria-labelledby="sector-exposure-title">
+          <section class="panel work-panel grid-half" aria-labelledby="sector-exposure-title">
             <div class="section-line"><h2 id="sector-exposure-title">行业穿透敞口</h2></div>
               <div class="work-table-wrap"><table class="work-table" id="sector-exposure-table"></table></div>
               <p class="work-note" id="sector-exposure-sources"></p>

@@ -382,3 +382,31 @@ dialog::backdrop {background:#15213265}
   #spym-trend-values dt,#spym-trend-values small {font-size:.64rem}
   #spym-trend-values dt::before {display:none}
 }
+
+.layout-grid {
+  --columns:12;
+  display:grid;
+  grid-template-columns:repeat(var(--columns),minmax(0,1fr));
+  gap:.6rem;
+  align-items:start;
+}
+.layout-grid[hidden],.horizontal-metrics[hidden] {display:none}
+.grid-wide {grid-column:span 7}
+.grid-narrow {grid-column:span 5}
+.grid-half {grid-column:span 6}
+.grid-full {grid-column:1/-1}
+@media (max-width:1050px) {
+  .layout-grid {--columns:6}
+  .grid-wide,.grid-narrow,.grid-half {grid-column:span 3}
+}
+@media (max-width:680px) {
+  .layout-grid {--columns:1}
+  .grid-wide,.grid-narrow,.grid-half {grid-column:1/-1}
+}
+
+.signal-card .spark-graph {min-height:44px}
+.signal-card .spark {min-height:56px}
+.signal-breadth .context-metric,.signal-credit .context-metric {gap:.24rem .4rem}
+.signal-breadth .metric-timing,.signal-credit .metric-timing {margin-top:.25rem}
+#credit-rows {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.2rem;margin-top:.28rem}
+#credit-rows .metric-button {min-width:0;gap:.12rem;flex-wrap:wrap}

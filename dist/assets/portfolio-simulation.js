@@ -21,9 +21,23 @@ function simulationAllocation(report, sectors, dimension) {
   return weights;
 }
 
+function allocationSide(label, weights, report) {
+  if (!weights) return '<div><h3>'+label+'</h3><p class="work-note">待完整估值</p></div>';
+  const largest = [...weights].sort((a,b)=>b[1]-a[1]);
+  const shown = largest.slice(0,4);
+  if (largest.length>4) shown.push(["其他",largest.slice(4).reduce((total,[,value])=>total+value,0)]);
+  return '<div><h3>'+label+'</h3><ul>'+shown.map(([name,value])=>{
+    const weight = navWeight(value,report.nav);
+    return '<li><span><span>'+esc(name)+'</span><b>'+ratio(weight)+'</b></span>'
+      +'<span class="allocation-weight-track" aria-hidden="true"><i style="--bar-width:'
+      +Math.min(100,Math.max(0,weight))+'%"></i></span></li>';
+  }).join("")+'</ul></div>';
+}
+
 function renderSimulationAllocation(before, after, sectors, afterSectors) {
   const left = simulationAllocation(before,sectors,allocationDimension);
   const right = simulationAllocation(after,afterSectors,allocationDimension);
+  by("simulation-allocation-summary").innerHTML = allocationSide("当前配置",left,before) + allocationSide("模拟配置",right,after);
   const labels = [...new Set([...(left?.keys() ?? []), ...(right?.keys() ?? [])])];
   const change = labels.map(name => {
     const a = left ? navWeight(left.get(name) ?? 0,before.nav) : null;
@@ -59,9 +73,13 @@ function renderSimulationStress(joint) {
       + '<i class="' + (index ? "stress-after" : "stress-before") + '" style="--bar-start:' + (50-(change < 0 ? length : 0)) + '%;--bar-length:'
       + length + '%"></i></span><strong>' + esc(number) + '</strong></div>';
   };
-  by("simulation-stress-chart").innerHTML = rows.length ? '<ul class="stress-comparison">' + rows.map(row =>
+  const markup = items => items.length ? '<ul class="stress-comparison">' + items.map(row =>
     '<li><h3>' + esc(row.name) + '</h3>' + tracks(row.before,0) + tracks(row.after,1) + '</li>'
   ).join("") + '</ul>' : '<p class="work-note">暂无情景。</p>';
+  const severity = row => Math.min(0,scenarioReturn(row.before,0) ?? 0,scenarioReturn(row.after,1) ?? 0);
+  const severe = rows.slice().sort((a,b)=>severity(a)-severity(b)).slice(0,4);
+  by("simulation-stress-chart").innerHTML = markup(severe);
+  by("simulation-stress-detail-chart").innerHTML = markup(rows);
 }
 
 function allocationStressBudget(before, after, series, {limit,shock,add,exposure}) {
@@ -88,9 +106,91 @@ function allocationStressBudget(before, after, series, {limit,shock,add,exposure
   const drawdown = verified && fnum(loss) ? (nav - loss) / peak - 1 : null;
   const remaining = validLimit && fnum(drawdown) ? limit + drawdown : null;
   const lossCapacity = validLimit && validShock ? nav - peak * (1 - limit) - riskValue * shock : null;
-  const maxBuy = fnum(lossCapacity) ? lossCapacity < 0 ? 0
-    : shock > 0 ? Math.min(liquid,lossCapacity/shock) : liquid : null;
-  return {cashWeight,loss,drawdown,remaining,maxBuy,liquid,enoughCash,nav,verified};
+  const theoretical = fnum(lossCapacity) && shock > 0 ? Math.max(0,lossCapacity/shock) : null;
+  return {cashWeight,loss,drawdown,remaining,theoretical,liquid,enoughCash,nav};
+}
+
+function simulationFundingTotals(funding,rates) {
+  const fields = ["bought","sold","shortfall","fee","trade"];
+  const totals = Object.fromEntries(fields.map(key=>[key,0]));
+  if (funding?.partial) return {};
+  for (const row of funding?.rows ?? []) {
+    const rate = fxFactor(rates,portfolio.base,row.currency,"now");
+    for (const key of fields) {
+      if (!row[key] || totals[key] === null) continue;
+      totals[key] = fnum(rate) ? totals[key]+row[key]*rate : null;
+    }
+  }
+  totals.net = fnum(totals.trade) && fnum(totals.fee) ? totals.trade-totals.fee : null;
+  return totals;
+}
+
+function simulationConstraintSettings() {
+  const key = realRiskScope();
+  return analysisPreferences.budgetConstraints?.[key] ?? {};
+}
+
+function normalizeSimulationConstraints(raw) {
+  const reserve = numberFromInput(raw?.reserve);
+  return {reserve:fnum(reserve) && reserve>=0 && reserve<=100 ? reserve : null,
+    account:cleanText(raw?.account),currency:currencyValid(raw?.currency) ? raw.currency : "",
+    industry:Object.hasOwn(equitySectorNames,raw?.industry) ? raw.industry : ""};
+}
+
+function syncSimulationConstraints() {
+  const settings = simulationConstraintSettings();
+  const account = by("budget-account");
+  const available = [...new Set(portfolio.positions.map(row=>row.account))];
+  const markup = '<option value="">请选择账户</option>'+options(Object.fromEntries(available.map(name=>[name,name])));
+  if (account.dataset.options !== markup) {
+    account.innerHTML = markup;
+    account.dataset.options = markup;
+  }
+  account.value = available.includes(settings.account) ? settings.account : "";
+  by("budget-currency").value = settings.currency ?? "";
+  by("budget-industry").value = settings.industry ?? "";
+  const reserve = by("budget-reserve");
+  if (document.activeElement !== reserve) reserve.value = settings.reserve ?? "";
+}
+
+function constrainedBuyLimit(report,sectors,rates,theoretical,settings) {
+  const {account,currency,industry,reserve} = settings;
+  if (!fnum(theoretical)) return {message:"核对净值后可计算压力额度。"};
+  if (!account || !currency || !industry || !fnum(reserve)) return {message:"请填写现金储备并选择买入账户、币种与行业。"};
+  if (!(report?.nav>0) || report.validCount!==report.values.length || !sectors) return {message:"需要完整的持仓与汇率估值。"};
+  const rate = fxFactor(rates,portfolio.base,currency,"now");
+  if (!fnum(rate)) return {message:"缺少账户结算币种汇率。"};
+  const available = report.values.filter(row=>row.kind==="cash" && row.available && row.account===account && row.currency===currency)
+    .reduce((total,row)=>total+row.quantity*rate,0);
+  const cash = Math.max(0,cashTotal(report.cashAssets)-report.nav*reserve/100);
+  const exposure = new Map(sectors.entries.map(([name,[direct,indirect]])=>[name,direct+indirect]));
+  // Treat unclassified industry exposure as potentially part of the limiting sector.
+  const unknown = exposure.get("unknown") ?? 0;
+  const allowed = report.nav*analysisLimits.largestIndustry/100;
+  const toIndustry = exposure.get(industry) ?? 0;
+  const highest = Math.max(0,...[...exposure].filter(([key])=>Object.hasOwn(equitySectorNames,key)).map(([,value])=>value));
+  const concentration = highest+unknown > allowed ? 0 : Math.max(0,allowed-toIndustry-unknown);
+  const limits = [["压力模型",theoretical],["最低现金储备",cash],["账户可用现金",available],["行业集中度",concentration]];
+  const lowest = limits.reduce((best,item)=>item[1]<best[1] ? item : best);
+  const detail = limits.map(([name,value])=>name+" "+realRiskCurrency(value)).join(" · ");
+  return {limit:lowest[1],message:"限制项为"+lowest[0]+"。"+detail+"。账户额度按可用账面现金计算，待出售资产须先纳入换仓方案。"};
+}
+
+function renderSimulationSummary(report,hasAfter,loss) {
+  const {funding,rates,activeSectors} = simulationAnalysis ?? {};
+  const totals = simulationFundingTotals(funding,rates);
+  const complete = report?.nav > 0 && report.validCount === report.values.length;
+  const sector = by("simulation-sector").value;
+  const industry = Object.hasOwn(equitySectorNames,sector) ? sector : "financials";
+  const chosen = activeSectors?.entries.find(([key])=>key===industry)?.[1];
+  const industryValue = complete ? navWeight(chosen ? chosen[0]+chosen[1] : 0,report.nav) : null;
+  by("simulation-summary-basis").textContent = hasAfter ? "模拟组合" : "当前持仓";
+  realRiskMetrics("simulation-summary",[
+    ["净交易额 · 扣费后",realRiskCurrency(totals.net)],["资金缺口",realRiskCurrency(totals.shortfall)],
+    ["现金及现金替代",complete ? ratio(navWeight(cashTotal(report.cashAssets),report.nav)) : "—"],
+    [equitySectorNames[industry]+" · 已知权重",ratio(industryValue)],
+    ["同步压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
+  ]);
 }
 
 function renderRealBudget() {
@@ -98,22 +198,29 @@ function renderRealBudget() {
   if (!section) return;
   const series = realRiskView.result;
   const assumed = realRiskAssumptions();
-  const {before,after} = simulationAnalysis ?? {};
+  const {before,after,rates,activeSectors} = simulationAnalysis ?? {};
   const calculated = allocationStressBudget(before,after ?? before,series,assumed);
   const verified = series?.state === "ready";
   const pending = !after && (orders.length || exchanges.length);
+  syncSimulationConstraints();
+  const constraints = simulationConstraintSettings();
+  const capacity = pending ? {message:"先解决交易缺口及资金核对。"}
+    : constrainedBuyLimit(after ?? before,activeSectors,rates,calculated.theoretical,constraints);
+  by("budget-constraint-note").textContent = capacity.message;
+  renderSimulationSummary(after ?? before,Boolean(after),calculated.loss);
   by("real-budget-date").textContent = (after ? "采用模拟组合" : "采用当前组合")
     + (verified ? " · " + series.to + " 核对基准" : " · 净值待核对");
   by("real-budget-add-value").textContent = realRiskCurrency(assumed.add);
   by("real-budget-shock-value").textContent = assumed.shock ? "−" + fmt(assumed.shock*100,1) + "%" : "0%";
-  const {cashWeight,loss,drawdown,remaining,maxBuy,liquid,enoughCash,invalidExposure} = calculated;
+  const {cashWeight,loss,drawdown,remaining,theoretical,liquid,enoughCash,invalidExposure} = calculated;
   realRiskMetrics("real-budget-metrics",[
-    ["实际回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
+    ["已核对日回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
     ["调整后现金占比",performancePercent(cashWeight)],
     ["情景估算损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
     ["情景累计回撤",fnum(drawdown) ? performancePercent(Math.min(0,drawdown)) : "—"],
     ["距回撤目标",fnum(remaining) ? performancePp(remaining) : "—"],
-    ["情景下最多可新增",realRiskCurrency(maxBuy)],
+    ["压力模型理论上限",realRiskCurrency(theoretical)],
+    ["约束后可新增估算",realRiskCurrency(capacity.limit)],
   ]);
   const notes = [];
   if (pending) notes.push("模拟单待核对，预算当前使用实仓配置。");
@@ -123,8 +230,10 @@ function renderRealBudget() {
   else if (!fnum(calculated.nav)) notes.push("估值完整后可计算情景。");
   else if (remaining < 0) notes.push("该情景将超过所设回撤目标。");
   else if (verified && !(assumed.limit > 0 && assumed.limit < 1)) notes.push("请填写有效的最大回撤目标。");
+  if (fnum(capacity.limit) && assumed.add>capacity.limit+.005) notes.push("拟新增金额已超所设资金或风险约束。");
+  if (!pending && fnum(theoretical) && !fnum(capacity.limit)) notes.push(capacity.message);
   by("real-budget-status").textContent = notes.join(" ");
-  by("real-budget-status").classList.toggle("down",remaining < 0 || enoughCash === false);
+  by("real-budget-status").classList.toggle("down",remaining < 0 || enoughCash === false || fnum(capacity.limit) && assumed.add>capacity.limit+.005);
 }
 
 function drawExchanges() {
@@ -149,7 +258,7 @@ function drawExchanges() {
 
 function simulationPlan() {
   return {type:"market-allocation-plan",version:1,base:portfolio.base,
-    orders,exchanges,targets:targetPlan(),budget:{...realBudgetSettings(),date:realRiskView.asOf},
+    orders,exchanges,targets:targetPlan(),budget:{...realBudgetSettings(),date:realRiskView.asOf,constraints:simulationConstraintSettings()},
     joint:selectedStressScenarios().map(i => portfolio.scenarios[i]?.name).filter(Boolean)};
 }
 
@@ -165,16 +274,19 @@ function validatedSimulationPlan(raw) {
   const saved = raw.budget ?? {};
   const bounded = (value,low,high) => fnum(value) && value >= low && value <= high ? value : null;
   const budget = raw.base === portfolio.base ? {
-    limit:bounded(saved.limit,.1,99.9) ?? 15,shock:bounded(saved.shock,0,25) ?? 10,
-    add:bounded(saved.add,0,6000) ?? 0,exposure:bounded(saved.exposure,0,Infinity),
+    limit:bounded(saved.limit,.1,99.9) ?? 15,shock:fnum(saved.shock) ? Math.max(5,Math.min(25,saved.shock)) : 10,
+    add:bounded(saved.add,0,10000) ?? 0,exposure:bounded(saved.exposure,0,Infinity),
     date:validNavDate(saved.date) ? saved.date : null,
   } : {};
   const joint = Array.isArray(raw.joint) ? portfolio.scenarios.flatMap(({name},i) => raw.joint.includes(name) ? [i] : []) : [];
-  return {orders:raw.orders,exchanges:raw.exchanges,targets:raw.targets,budget,joint};
+  return {orders:raw.orders,exchanges:raw.exchanges,targets:raw.targets,budget,joint,
+    constraints:raw.base===portfolio.base ? normalizeSimulationConstraints(saved.constraints) : {}};
 }
 
 function loadSimulationDraft(plan) {
-  const preferences = {...localRead(analysisPreferencesKey,{}),jointScenarios:plan.joint};
+  const oldPreferences = localRead(analysisPreferencesKey,{});
+  const preferences = {...oldPreferences,jointScenarios:plan.joint,
+    budgetConstraints:{...oldPreferences.budgetConstraints,[realRiskScope()]:plan.constraints ?? {}}};
   const writes = [
     [simulationOrdersKey,plan.orders],[simulationExchangesKey,plan.exchanges],
     [targetStorageKey,{...localRead(targetStorageKey,{}),[targetBookKey()]:plan.targets}],
@@ -198,7 +310,7 @@ function loadSimulationDraft(plan) {
   }
   orders = plan.orders;
   exchanges = plan.exchanges;
-  analysisPreferences.jointScenarios = plan.joint;
+  Object.assign(analysisPreferences,preferences);
   drawOrders();
   drawExchanges();
   syncRealBudgetFields(realRiskView.result,true);
@@ -208,6 +320,39 @@ function loadSimulationDraft(plan) {
 }
 
 function initSimulationPage() {
+  const tabs = [...document.querySelectorAll("[data-simulation-tab]")];
+  const switchTab = button => {
+    for (const tab of tabs) {
+      const active = tab === button;
+      tab.setAttribute("aria-selected",String(active));
+      tab.setAttribute("aria-pressed",String(active));
+      tab.tabIndex = active ? 0 : -1;
+      by(tab.getAttribute("aria-controls")).hidden = !active;
+    }
+  };
+  for (const tab of tabs) {
+    tab.addEventListener("click",()=>switchTab(tab));
+    tab.addEventListener("keydown",event=>{
+      const next = {ArrowLeft:tabs.find(peer=>peer!==tab),ArrowRight:tabs.find(peer=>peer!==tab),Home:tabs[0],End:tabs.at(-1)}[event.key];
+      if (!next) return;
+      event.preventDefault();
+      switchTab(next);
+      next.focus();
+    });
+  }
+  by("funding-account").addEventListener("change",draw);
+  by("budget-currency").innerHTML = '<option value="">请选择币种</option>'+currencyOptions();
+  by("budget-industry").innerHTML = '<option value="">请选择行业</option>'+options(equitySectorNames);
+  for (const field of ["reserve","account","currency","industry"]) {
+    by("budget-"+field).addEventListener(field==="reserve" ? "input" : "change",event=>{
+      const saved = normalizeSimulationConstraints({...simulationConstraintSettings(),[field]:event.target.value});
+      saveAnalysisPreference("budgetConstraints",{...analysisPreferences.budgetConstraints,[realRiskScope()]:saved});
+      renderRealBudget();
+    });
+  }
+  by("open-joint-stress").addEventListener("click",()=>{
+    by("joint-stress").open = true;
+  });
   const status = by("simulation-plan-status");
   drawExchanges();
   const dimensions = [...document.querySelectorAll("[data-allocation-compare]")];

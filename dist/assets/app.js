@@ -424,13 +424,7 @@ function renderChart() {
   if (byId("history").open) renderTrendValues(byId("history-trend-values"), trend, trendWindows, price);
   const trendDate = trend.closedOn ? (trend.time ? easternTimestamp(trend.time, true) + " 报价" : trend.closedOn + " 美东收盘")
     + " · 均线截至 " + trend.closedOn : "等待复权日线";
-  const yearGap = pct(trend.price,trend.values[200]);
-  const recovery = [20,30,50].every(size => finite(trend.values[size]))
-    ? " · " + (trend.price >= trend.values[20] && trend.price >= trend.values[30] ? "短期站上 MA20/30" : "短期修复未齐")
-      + " · " + (trend.price >= trend.values[50] ? "站上 MA50" : "低于 MA50")
-    : "";
-  htmlText("spym-trend-state","趋势 · " + trendState(trend)
-    + (finite(yearGap) ? " · 距年线 " + percentage(yearGap) : "") + recovery);
+  htmlText("spym-trend-state","趋势 · " + trendState(trend));
   htmlText("spym-trend-date", trendDate);
   htmlText("history-trend-note", trendDate + "。按完整交易日计算 SMA。乖离率为同口径价格 ÷ 均线 − 1。");
   htmlText("chart-unit", intraday ? "美东时间 · " + (finite(base) ? "颜色对比前收，虚线为前收" : "颜色对比前一观测值")
@@ -460,7 +454,7 @@ function renderTable(rows) {
 }
 
 const sparkData = new Map();
-const sparkViewBox = {width:260,height:43,left:3,right:257};
+const sparkViewBox = {width:260,height:57,left:4,right:211,top:6,bottom:51};
 const sparkDotPosition = ([x,y]) => "left:"+x/sparkViewBox.width*100+"%;top:"+y/sparkViewBox.height*100+"%";
 
 function spark(id, rows, caption, format, color) {
@@ -476,13 +470,28 @@ function spark(id, rows, caption, format, color) {
     return;
   }
   const values = points.map(row => row[1]);
-  const {y} = priceScale(values, 4, 38);
-  const {width,height,left,right} = sparkViewBox;
-  const coords = values.map((value, i) => [left + i * (right-left) / (values.length - 1), y(value)]);
-  const profile = coords.map(c => c.map(x => x.toFixed(2)).join(",")).join(" ");
-  target.innerHTML = '<span class="spark-graph" style="--spark-color:'+color+'" aria-hidden="true"><svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none"><path d="M'+left+',38H'+right+'" stroke="var(--line)" fill="none"/><polyline points="' + profile + '" stroke="' + color + '" stroke-width="1.8" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/><line data-spark-guide y1="3" y2="38" stroke="var(--chart-guide)" vector-effect="non-scaling-stroke" stroke-dasharray="3 2" visibility="hidden"/></svg>'
+  const {width,height,left,right,top,bottom} = sparkViewBox;
+  const {low,high,y} = priceScale(finite(prior) ? [...values,prior] : values,top,bottom);
+  const coords = values.map((value,i)=>[left+i*(right-left)/(values.length-1),y(value)]);
+  const profile = coords.map(c=>c.map(x=>x.toFixed(2)).join(",")).join(" ");
+  const ticks = [high,(high+low)/2,low].map(value=>{
+    const pos = y(value).toFixed(2);
+    const factor = id === "credit-spark" ? 100 : 1;
+    const span = (high-low)*factor;
+    const size = span < .5 ? 2 : span < 4 ? 1 : 0;
+    const axisValue = decimal(value*factor,size)+(id==="breadth-spark" ? "%" : "");
+    return '<path d="M'+left+','+pos+'H'+right+'" stroke="var(--line)" fill="none" vector-effect="non-scaling-stroke"/>'
+      +'<text x="'+(right+5)+'" y="'+pos+'" dominant-baseline="middle" fill="var(--muted)" font-size="10">'+axisValue+'</text>';
+  }).join("");
+  const reference = '<path d="M'+left+','+y(finite(prior) ? prior : values[0])+'H'+right+'" stroke="var(--chart-guide)" '
+    +'stroke-dasharray="4 3" fill="none" vector-effect="non-scaling-stroke"/>';
+  target.innerHTML = '<span class="spark-graph" style="--spark-color:'+color+'" aria-hidden="true"><svg viewBox="0 0 '+width+' '+height
+    +'" preserveAspectRatio="none">'+ticks+reference+'<polyline points="' + profile + '" stroke="' + color
+    + '" stroke-width="1.8" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/><line data-spark-guide y1="'+top
+    +'" y2="'+bottom+'" stroke="var(--chart-guide)" vector-effect="non-scaling-stroke" stroke-dasharray="3 2" visibility="hidden"/></svg>'
     + '<span class="spark-dot" data-spark-dot style="'+sparkDotPosition(last(coords))+'"></span></span>'
     + '<span class="spark-caption"><span>' + caption + '</span><span>' + shortDate(points[0][0]) + '–' + shortDate(last(points)[0]) + '</span></span>';
+  target.title = finite(prior) ? "虚线表示图示区间之前的上一读数" : "虚线表示图示区间的起始读数";
   sparkData.get(target).coords = coords;
 }
 
@@ -515,14 +524,16 @@ function updateMetricButtons(id, markup) {
   if (focused) target.querySelector('[data-indicator="' + focused + '"]')?.focus({preventScroll:true});
 }
 
-function metricList(id, keys, commonDate) {
+function metricList(id, keys, commonDate, compact = false) {
   const markup = keys.map(key => {
     const data = series(key);
     const live = liveQuote(key);
     const value = marketChange(key);
     const date = live?.date ?? last(data.rows)?.[0];
-    const note = date !== commonDate && date ? " <small>" + (live ? quoteTime(live) : shortDate(date)) + "</small>" : "";
-    return '<button class="indicator-trigger metric-button" type="button" data-indicator="' + key + '" aria-haspopup="dialog"><span>' + key + '</span><strong class="' + direction(value) + '">' + percentage(value) + '</strong>' + note + '</button>';
+    const stamp = live ? quoteTime(live) : shortDate(date);
+    const note = !compact && date !== commonDate && date ? " <small>" + stamp + "</small>" : "";
+    const title = compact && date ? ' title="' + stamp + '"' : "";
+    return '<button class="indicator-trigger metric-button" type="button" data-indicator="' + key + '" aria-haspopup="dialog"' + title + '>' + '<span>' + key + '</span><strong class="' + direction(value) + '">' + percentage(value) + '</strong>' + note + '</button>';
   }).join("");
   updateMetricButtons(id, markup);
 }
@@ -593,7 +604,7 @@ function renderSignals() {
   creditFallback.textContent = observationFallback("OAS", last(credit.rows)?.[0]);
   creditFallback.hidden = !creditFallback.textContent;
   spark("credit-spark", credit.rows, "高收益债利差 · bp", n => decimal(n * 100, 0) + " bp", "var(--warm)");
-  metricList("credit-rows", ["HYG", "JNK", "KRE"], last(credit.rows)?.[0]);
+  metricList("credit-rows", ["HYG", "JNK", "KRE"], last(credit.rows)?.[0], true);
 
   renderMarketRows("cross-rows", [["DGS10", "10年美债", "%"], ["DXY", "美元指数", ""], ["GOLD", "黄金期货", ""], ["WTI", "WTI原油", ""]]);
   renderMarketRows("bench-rows", [["SPY", "标普 500", ""], ["QQQ", "纳指 100", ""], ["IWM", "罗素 2000", ""]]);

@@ -316,13 +316,16 @@ function showHoldings(report) {
 
 function showAttribution(report) {
   const rows = mergeAssets(report.values).filter(row=>fnum(row.totalImpact));
-  const list = (title,items)=>'<div><h3>'+title+'</h3>'+ (items.length ? items.map(row=>
-    '<div class="impact-row"><span>'+esc(row.kind==="cash"?row.currency+" 现金":row.symbol)+'</span>'+signedMoney(row.totalImpact)+'</div>').join("") :
-    '<div class="work-note">无</div>')+'</div>';
-  by("pnl-label").textContent = "价格 "+plus(report.priceImpact)+" · 汇率 "+plus(report.fxImpact);
-  const gain = rows.filter(a=>a.totalImpact>0).sort((a,b)=>b.totalImpact-a.totalImpact).slice(0,5);
-  const loss = rows.filter(a=>a.totalImpact<0).sort((a,b)=>a.totalImpact-b.totalImpact).slice(0,5);
-  by("portfolio-attribution").innerHTML = list("主要正贡献",gain)+list("主要负贡献",loss);
+  const gain = rows.filter(row=>row.totalImpact>0).sort((a,b)=>b.totalImpact-a.totalImpact).slice(0,4);
+  const loss = rows.filter(row=>row.totalImpact<0).sort((a,b)=>a.totalImpact-b.totalImpact).slice(0,4);
+  const entries = [...gain,...loss].map(row=>[row.kind==="cash" ? row.currency+" 现金" : row.symbol,row.totalImpact]);
+  by("pnl-label").textContent = portfolio.base;
+  by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",report.fxImpact]].map(([label,value])=>
+    '<div><dt>'+label+'</dt><dd class="'+tone(value)+'">'+plus(value)+'</dd></div>').join("");
+  by("portfolio-attribution").innerHTML = signedBars(entries,value=>plus(value),"暂无可计算的持仓行情贡献");
+  table("attribution-account-table",["账户","市值","占已计价市值"],[...report.accounts].sort((a,b)=>b[1]-a[1]).map(([name,value])=>[
+    td(esc(name)),td(money(value)),td(ratio(navWeight(value,report.nav))),
+  ]));
 }
 
 function showExposure(report,sectors) {
@@ -450,6 +453,7 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
   const stress = portfolio.scenarios.map(scenario => ({name:scenario.name, assumptions:scenario,
     before:stressImpact(report,scenario), after:stressImpact(after,scenario)}));
   updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome.errors,targetFunding(outcome,rates));
+  Object.assign(simulationAnalysis,{rates,activeSectors:after ? afterSectors : sectors});
   if (by("stress-table")) {
     table("stress-table",["情景","当前组合损益","占当前市值"],stress.map(row => [
       td(esc(row.name)),td(signedMoney(row.before)),td(pctText(fnum(row.before) && report.nav>0 ? row.before/report.nav*100 : null)),

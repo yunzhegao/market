@@ -190,6 +190,7 @@ function renderJointStress() {
   const container = by("joint-stress-choices");
   if (!container) return;
   const selected = selectedStressScenarios();
+  if (by("joint-stress-count")) by("joint-stress-count").textContent = "已选择 " + new Set(selected.filter(i=>portfolio.scenarios[i])).size + " 项情景";
   const markup = portfolio.scenarios.map(({name},index)=>'<label class="quote-switch"><input type="checkbox" value="'+index+'"'
     +(selected.includes(index)?' checked':'')+'>'+esc(name)+'</label>').join("");
   if (container.innerHTML!==markup) container.innerHTML = markup;
@@ -199,7 +200,8 @@ function renderJointStress() {
   if (fnum(result?.projectedDrawdown)) notes.push("冲击后距所选风险区间高点 "+performancePercent(result.projectedDrawdown));
   renderCryptoStress();
   if (by("simulation-stress-chart")) renderSimulationStress(result);
-  by("joint-stress-result").textContent = notes.join(" · ") || (result ? "持仓估值不全，无法计算联合冲击。" : "勾选要同时施加的情景。各类价格冲击与外币冲击按乘积合并。");
+  by("joint-stress-result").textContent = notes.length ? notes.join(" · ") + "。每个风险因子只应用一次。"
+    : result ? "持仓估值不全，无法计算联合冲击。" : "每类资产和汇率各取最不利冲击。同一持仓的价格与汇率冲击按乘积合并。";
 }
 
 function updateSimulationAnalysis(before,after,beforeConcentration,afterConcentration,stress,errors,funding) {
@@ -320,7 +322,7 @@ function exportAnalysis(mode) {
   };
   const performance = exportPerformanceWindow(performanceView.range,analysisDataset(performanceView.range,now));
   const riskAttribution = exportPerformanceWindow(riskView.range,risk);
-  const rollingMetrics = ["volatility","maximum","beta"];
+  const rollingMetrics = ["volatility","maximum","beta","correlation"];
   const historical = full ? Object.fromEntries([...Object.keys(navRangeMonths),"mtd","ytd"].map(range=>{
     const data = analysisDataset(range,now);
     const metrics = performanceRisk(data.result.rows,data.bench,data.drawdown,rate);

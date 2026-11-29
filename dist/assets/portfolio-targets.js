@@ -47,14 +47,28 @@ function renderTargetFunding(outcome, rates) {
   const section = by("trade-funding");
   if (!section) return;
   const funding = targetFunding(outcome, rates);
-  by("trade-funding-status").textContent = funding.partial ? "有操作待补齐或超出持仓。表格仅覆盖已能计算的操作。"
-    : "资金缺口合计 " + (fnum(funding.total) ? money(funding.total) + " " + portfolio.base : "（部分币种缺汇率）")
-      + " · 按同一券商账户和币种结算。现金替代卖出后计入可用资金。";
-  table("trade-funding-table",["账户／币种","可用现金","买卖净额","换汇净额","手续费","操作后余额","资金缺口"],funding.rows.map(row => [
-    td(esc(row.account + " · " + row.currency)),td(money(row.available)),td(signedMoney(row.trade)),
-    td(signedMoney(row.exchange)),td(money(row.fee)),td(money(row.remaining),tone(row.remaining)),
-    td(money(row.shortfall),row.shortfall > 0 ? "down" : ""),
+  const select = by("funding-account");
+  const choices = [...new Set(funding.rows.map(row=>row.account))];
+  const selected = choices.includes(select.value) ? select.value : "";
+  const markup = '<option value="">全部账户</option>' + options(Object.fromEntries(choices.map(name=>[name,name])),selected);
+  if (select.dataset.options !== markup) {
+    select.innerHTML = markup;
+    select.value = selected;
+    select.dataset.options = markup;
+  }
+  by("trade-funding-status").textContent = funding.partial ? "部分操作待补齐。表中显示可计算的操作。"
+    : "按账户与结算币种独立核对。";
+  const rows = selected ? funding.rows.filter(row=>row.account===selected) : funding.rows;
+  const totals = simulationFundingTotals({rows,partial:funding.partial,total:funding.total},rates);
+  realRiskMetrics("simulation-funding-summary",[
+    ["卖出金额",realRiskCurrency(totals.sold)],["买入金额",realRiskCurrency(totals.bought)],
+    ["净交易流入 · 扣费后",realRiskCurrency(totals.net)],["账户资金缺口",realRiskCurrency(totals.shortfall)],
+  ]);
+  table("trade-funding-table",["账户／币种","可用现金","买卖净额","换汇净额","费用","剩余","缺口"],rows.map(row => [
+    td(esc(row.account + " · " + row.currency)),td(money(row.available)),td(signedMoney(row.trade)),td(signedMoney(row.exchange)),
+    td(money(row.fee)),td(money(row.remaining),tone(row.remaining)),td(money(row.shortfall),row.shortfall > 0 ? "down" : ""),
   ]),"暂无可核对的现金");
+
 }
 
 function targetHoldingValue(report, target) {

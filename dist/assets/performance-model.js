@@ -264,7 +264,13 @@ function performanceRolling(rows,benchmark,metric) {
     else if (benchmark) {
       const market = benchmark.slice(i+1,i+count+1).map(day=>day.change);
       const variance = performanceCovariance(market,market);
-      if (variance>1e-14) value = performanceCovariance(changes,market)/variance;
+      if (variance>1e-14) {
+        const covariance = performanceCovariance(changes,market);
+        const ownVariance = performanceCovariance(changes,changes);
+        if (metric === "correlation") {
+          if (ownVariance > 1e-14) value = Math.max(-1,Math.min(1,covariance/Math.sqrt(ownVariance*variance)));
+        } else value = covariance/variance;
+      }
     }
     return fnum(value) ? [{date:row.date,value}] : [];
   });

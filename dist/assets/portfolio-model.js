@@ -254,9 +254,10 @@ function stressResult(analysis, scenario, base) {
 }
 
 function jointStressScenario(scenarios) {
-  return Object.fromEntries([...Object.keys(buckets),"fx"].map(key=>[key,
-    (scenarios.reduce((factor,row)=>factor*(1+(row[key] ?? 0)/100),1)-1)*100,
-  ]));
+  return Object.fromEntries([...Object.keys(buckets),"fx"].map(key => {
+    const shocks = scenarios.map(row => row[key] ?? 0).filter(value=>value!==0);
+    return [key,shocks.length ? Math.min(...shocks) : 0];
+  }));
 }
 
 function orderSymbol(value, currency, classification) {
@@ -275,7 +276,9 @@ function simulate(positions, orders, exchanges = [], rates = {}) {
   const accounts = new Set(positions.map(row => row.account));
   const addCash = (account,currency,trade,exchange,fee) => {
     const key = JSON.stringify([account,currency]);
-    const item = cashChanges.get(key) ?? {trade:0,exchange:0,fee:0};
+    const item = cashChanges.get(key) ?? {trade:0,bought:0,sold:0,exchange:0,fee:0};
+    item.bought += Math.max(0,-trade);
+    item.sold += Math.max(0,trade);
     item.trade += trade;
     item.exchange += exchange;
     item.fee += fee;
@@ -339,14 +342,14 @@ function simulate(positions, orders, exchanges = [], rates = {}) {
   for (const row of positions) {
     if (row.kind === "cash" && row.quantity > 0) addCash(row.account,row.currency,0,0,0);
   }
-  for (const [key,{trade,exchange,fee}] of cashChanges) {
+  for (const [key,{trade,bought,sold,exchange,fee}] of cashChanges) {
     const [account,currency] = JSON.parse(key);
     const cash = after.filter(row => row.kind === "cash" && row.account === account && row.currency === currency && row.available);
     const available = sum(cash, "quantity") ?? 0;
     const change = trade + exchange - fee;
     const total = available + change;
     const shortfall = total < -1e-8 ? -total : 0;
-    funding.push({account,currency,available,trade,exchange,fee,change,remaining:total,shortfall});
+    funding.push({account,currency,available,trade,bought,sold,exchange,fee,change,remaining:total,shortfall});
     if (!trade && !exchange && !fee) continue;
     if (total < -1e-8) {
       errors.push(account + " 的 " + currency + " 现金不足 " + (-total).toFixed(2) + "。");

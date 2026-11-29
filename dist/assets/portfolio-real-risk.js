@@ -83,9 +83,9 @@ function realRiskCurrency(value) {
 
 function renderRealRiskChart() {
   const panel = by("real-risk-series");
-  if (!panel?.open || realRiskView.result?.state !== "ready") return;
+  if (!panel || panel.hidden || realRiskView.result?.state !== "ready") return;
   const rows = realRiskView.result.rows.map(row => [row.date, row.value]);
-  realRiskView.plot = drawMarketPlot(by("real-risk-chart"), rows, {axisFormat:value => fmt(value, 1)});
+  realRiskView.plot = drawMarketPlot(by("real-risk-chart"), rows, {axisFormat:value => fmt(value,1),axisLabel:row => row[0].slice(5).replace("-","/")});
   showRealRiskPoint();
 }
 
@@ -113,7 +113,7 @@ function syncRealBudgetFields(series, force = false) {
   const settings = localRead(realRiskKey,{})[scope] ?? {};
   if (force || scope !== realRiskView.settingsKey) {
     limit.value = settings.limit ?? 15;
-    shock.value = Math.max(0,Math.min(25,settings.shock ?? 10));
+    shock.value = Math.max(5,Math.min(25,settings.shock ?? 10));
     add.value = settings.add ?? 0;
   }
   if (force || scope !== realRiskView.settingsKey || series?.to !== realRiskView.asOf) {
@@ -137,6 +137,7 @@ function renderRealRisk(book) {
   }
   if (!status) return;
   status.textContent = realRiskMessage(series);
+  by("real-risk-cutoff").textContent = ready ? "截至 " + series.to + " · " + series.base : "";
   by("real-risk-metrics").hidden = !ready;
   by("real-risk-series").hidden = !ready;
   if (!ready) return;
@@ -146,6 +147,7 @@ function renderRealRisk(book) {
     ["折算净值高点",realRiskCurrency(series.equivalentPeak)],
     ["实盘当前回撤",performancePercent(series.latest.drawdown)],
     ["实盘观测最大回撤",performancePercent(series.maxDrawdown)],
+    ["区间净值收益",performanceSigned(series.latest.value / series.rows[0].value - 1)],
   ]);
   renderRealRiskChart();
 }
@@ -162,7 +164,6 @@ function saveRealBudgetSettings(settings) {
 function initRealRisk() {
   const panel = by("real-risk-series");
   if (panel) {
-    panel.addEventListener("toggle",renderRealRiskChart);
     const chart = by("real-risk-chart");
     bindPlot(chart,realRiskView,showRealRiskPoint);
     new ResizeObserver(renderRealRiskChart).observe(chart);

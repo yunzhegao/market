@@ -462,3 +462,42 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
   .decision-budget .risk-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
   .stress-track {grid-template-columns:4em minmax(0,1fr) minmax(6.5rem,auto);gap:.25rem;font-size:.7rem}
 }
+
+.horizontal-metrics {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.35rem .65rem;margin:.45rem 0 0}
+.horizontal-metrics dt {font-size:.75rem;color:var(--muted)}
+.horizontal-metrics dd {font-variant-numeric:tabular-nums;font-size:clamp(.9rem,1.35vw,1.18rem);font-weight:650;overflow-wrap:anywhere}
+#portfolio-attribution-totals,#simulation-funding-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+#simulation-summary {grid-template-columns:repeat(5,minmax(0,1fr))}
+.attribution-accounts {margin-top:.65rem;border-top:1px solid var(--line);padding-top:.35rem}
+.attribution-accounts h3,.allocation-comparison h3 {font-size:.88rem;margin:.25rem 0}
+.real-risk-chart-panel {border-top:1px solid var(--line);margin-top:.5rem}
+.real-risk-compact .risk-overview {grid-template-columns:repeat(6,minmax(0,1fr))}
+#real-risk-chart {height:clamp(148px,23dvh,260px)}
+#risk-rolling-chart,#risk-benchmark-rolling-chart {height:clamp(122px,16dvh,182px)}
+.signed-bars {list-style:none;margin:.35rem 0;padding:0;display:grid;gap:.24rem}
+.signed-bars li {display:grid;grid-template-columns:minmax(5em,.52fr) minmax(0,1fr) minmax(5.5em,auto);align-items:center;gap:.35rem;font-size:.76rem}
+.signed-bars strong {font-variant-numeric:tabular-nums;font-weight:640;text-align:right}
+.signed-bar-track,.allocation-weight-track {display:block;position:relative;background:var(--subtle);height:.55rem;border-radius:4px}
+.signed-bar-track::after {position:absolute;content:"";inset:-2px auto -2px 50%;width:1px;background:var(--chart-guide)}
+.signed-bar-track i {position:absolute;inset:0 auto 0 var(--bar-start);width:var(--bar-width);border-radius:4px;background:currentColor}
+.allocation-comparison {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.allocation-comparison ul {list-style:none;margin:0;padding:0;display:grid;gap:.26rem}
+.allocation-comparison li>span:first-child {display:flex;justify-content:space-between;gap:.2rem;font-size:.73rem;font-variant-numeric:tabular-nums}
+.allocation-weight-track i {display:block;width:var(--bar-width);height:100%;background:var(--accent);border-radius:4px}
+.decision-budget-grid {grid-template-columns:minmax(0,.9fr) minmax(0,1fr);gap:.55rem}
+.decision-budget .risk-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
+.budget-constraint-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem;margin-top:.3rem}
+.budget-constraint-fields :is(select,input) {width:100%;min-width:0}
+#add-trade,#add-exchange {margin:.33rem 0}
+@media (max-width:1050px) {
+  .real-risk-compact .risk-overview,.horizontal-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .decision-budget-grid {grid-template-columns:1fr}
+}
+@media (max-width:560px) {
+  #simulation-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stress-track {grid-template-columns:4em minmax(0,1fr) minmax(6.7rem,auto)}
+}
+
+#crypto-stress-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+#risk-data .work-table-wrap {max-width:100%}
+.grid-narrow .decision-fx {grid-template-columns:repeat(3,minmax(0,1fr))}

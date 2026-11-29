@@ -24,7 +24,15 @@ function storePerformancePrices() {
 }
 const performanceView = {range:"month",mode:"total",plot:null,selected:null,rows:[],comparisons:{},visible:new Set(Object.keys(performanceBenchmarks))};
 const riskView = {range:"year",report:null};
-const rollingRiskView = {plot:null,selected:null};
+const rollingRiskViews = [
+  {prefix:"risk-rolling",format:performanceRollingPercent,plot:null,selected:null},
+  {prefix:"risk-benchmark-rolling",format:performanceRollingRatio,plot:null,selected:null},
+];
+function performanceRollingPercent(value) {return performancePercent(value);}
+function performanceRollingRatio(value) {return fmt(value,2);}
+function resetRollingSelections() {
+  for (const view of rollingRiskViews) view.selected = null;
+}
 let performanceLoading = false;
 let performanceQueued = false;
 let performanceForceQueued = false;
@@ -273,16 +281,24 @@ function renderPerformanceAttribution(result,drawdown,benchmark,base) {
   const loss = available ? performanceAttribution(rows,drawdown.start,drawdown.trough,sectors) : null;
   by("performance-drawdown").textContent = summary.join(" · ")+" · "+base+" · "+performanceProvenance(result);
   const assetMap = new Map(total.assets.map(row=>[row.key,row]));
-  for (const drop of loss?.assets ?? []) assetMap.set(drop.key,{...assetMap.get(drop.key),drop:drop.price+drop.fx});
+  for (const drop of loss?.assets ?? []) assetMap.set(drop.key,{...drop,...assetMap.get(drop.key),drop:drop.price+drop.fx});
   const items = [...assetMap.values()].sort((a,b)=>Math.abs(b.drop??b.price+b.fx)-Math.abs(a.drop??a.price+a.fx));
   table("performance-asset-attribution",["持仓","区间贡献","回撤贡献"],items.map(row=>[
     td(esc(row.label)),td(performancePp(row.price+row.fx)),td(performancePp(loss ? row.drop??0 : null)),
   ]));
   const group = new Map(loss?.industries);
-  table("performance-sector-attribution",["行业／资产类别","区间贡献","回撤贡献"],[
-    ...total.industries.map(([sector,value])=>[td(esc(sectorNames[sector])),td(performancePp(value)),td(performancePp(loss ? group.get(sector)??0 : null))]),
-    [td("汇率影响"),td(performancePp(total.fx)),td(performancePp(loss?.fx))],
-  ]);
+  const totalByIndustry = new Map(total.industries);
+  const sectorItems = [...new Set([...totalByIndustry.keys(),...group.keys()])].map(sector =>
+    [sectorNames[sector] ?? sector,totalByIndustry.get(sector) ?? 0,loss ? group.get(sector) ?? 0 : null]);
+  sectorItems.push(["汇率影响",total.fx,loss?.fx]);
+  table("performance-sector-attribution",["行业／资产类别","区间贡献","回撤贡献"],sectorItems.map(([label,value,drop])=>[
+    td(esc(label)),td(performancePp(value)),td(performancePp(drop)),
+  ]));
+  const top = rows => rows.filter(([,value])=>fnum(value) && Math.abs(value)>1e-8)
+    .sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,6);
+  const empty = available ? "区间内没有可绘制的回撤贡献。" : "此区间未出现回撤。";
+  by("performance-asset-bars").innerHTML = signedBars(top(items.map(row=>[row.label,row.drop])),performancePp,empty);
+  by("performance-sector-bars").innerHTML = signedBars(top(sectorItems.map(([label,,drop])=>[label,drop])),performancePp,empty);
   return {total,loss};
 }
 
@@ -349,8 +365,9 @@ function renderRiskAnalysis() {
   if (result.missing?.length) notes.push("缺少 "+result.missing.slice(0,5).join("、"));
   by("risk-status").textContent = notes.join(" · ");
   by("risk-data").hidden = !risk;
+  by("risk-metrics").hidden = !risk;
   if (!risk) {
-    rollingRiskView.plot = null;
+    for (const view of rollingRiskViews) view.plot = null;
     return;
   }
   by("risk-metrics").innerHTML = performanceRiskMetrics.map(([key,label,pct])=>{
@@ -372,7 +389,7 @@ function renderRiskAnalysis() {
 
   }
   renderRiskCorrelation();
-  renderRollingRisk();
+  for (const view of rollingRiskViews) renderRollingRisk(view);
 }
 
 function renderRiskCorrelation() {
@@ -391,25 +408,25 @@ function renderRiskCorrelation() {
   ]));
 }
 
-function showRollingRiskPoint() {
-  const format = by("risk-rolling-metric").value==="beta" ? fmt : performancePercent;
-  plotPoint(rollingRiskView,by("risk-rolling-readout"),format);
-}
-
-function renderRollingRisk() {
-  if (!by("risk-rolling").open || !riskView.report?.risk) return;
-  const metric = by("risk-rolling-metric").value;
-  const target = by("risk-rolling-chart");
+function renderRollingRisk(view) {
+  if (!riskView.report?.risk) return;
+  const metric = by(view.prefix+"-metric").value;
+  const target = by(view.prefix+"-chart");
   const {result,bench} = riskView.report;
   const values = performanceRolling(result.rows,bench,metric);
   target.hidden = !values.length;
-  by("risk-rolling-status").textContent = values.length ? ""
-    : metric==="beta" && !bench ? "滚动 Beta 需要同区间基准报价。" : "每个滚动值需要 "+performanceMinimum.rolling+" 期有效样本。";
-  rollingRiskView.plot = drawMarketPlot(target,values.map(row=>[navCutoff(row.date),row.value]),{
-    quietCursor:true,axisWidth:55,axisFormat:metric==="beta" ? value=>fmt(value,2) : value=>performancePercent(value),
+  by(view.prefix+"-status").textContent = values.length ? "每 "+performanceMinimum.rolling+" 期"
+    : !bench && ["beta","correlation"].includes(metric) ? "需要同区间基准报价。"
+    : "需要 "+performanceMinimum.rolling+" 期有效样本与可计算波动。";
+  view.plot = drawMarketPlot(target,values.map(row=>[navCutoff(row.date),row.value]),{
+    quietCursor:true,axisWidth:55,axisFormat:view.format,
     pointLabel:row=>navDate(row[0]),axisLabel:row=>navDate(row[0]).slice(5).replace("-","/"),
   });
-  showRollingRiskPoint();
+  showRollingRiskPoint(view);
+}
+
+function showRollingRiskPoint(view) {
+  plotPoint(view,by(view.prefix+"-readout"),view.format);
 }
 
 function renderPerformance() {
@@ -472,31 +489,32 @@ function initPerformance() {
   });
   choices("data-risk-range",riskView,"range",()=>{
     saveAnalysisPreference("riskRange",riskView.range);
-    rollingRiskView.selected = null;
+    resetRollingSelections();
     renderRiskAnalysis();
     renderSimulationRisk();
   });
   by("risk-recorded").addEventListener("change",()=>{
     saveAnalysisPreference("recordedOnly",by("risk-recorded").checked);
-    rollingRiskView.selected = null;
+    resetRollingSelections();
     renderRiskAnalysis();
   });
-  by("risk-rolling").addEventListener("toggle",()=>{if(by("risk-rolling").open) renderRollingRisk();});
-  by("risk-rolling-metric").addEventListener("change",()=>{
-    rollingRiskView.selected = null;
-    renderRollingRisk();
-  });
-  const rolling = by("risk-rolling-chart");
-  bindPlot(rolling,rollingRiskView,showRollingRiskPoint);
-  new ResizeObserver(()=>{
-    if (rollingRiskView.plot && (rolling.clientWidth!==rollingRiskView.plot.width || rolling.clientHeight!==rollingRiskView.plot.height)) renderRollingRisk();
-  }).observe(rolling);
+  for (const view of rollingRiskViews) {
+    by(view.prefix+"-metric").addEventListener("change",()=>{
+      view.selected = null;
+      renderRollingRisk(view);
+    });
+    const chart = by(view.prefix+"-chart");
+    bindPlot(chart,view,()=>showRollingRiskPoint(view));
+    new ResizeObserver(()=>{
+      if (view.plot && (chart.clientWidth!==view.plot.width || chart.clientHeight!==view.plot.height)) renderRollingRisk(view);
+    }).observe(chart);
+  }
   for (const id of ["performance-account","performance-benchmark"]) by(id).addEventListener("change",event=>{
     const value = event.target.value;
     if (id==="performance-account") saveAnalysisPreference("account",value==="all"?null:value.slice(8));
     else saveAnalysisPreference("benchmark",value);
     performanceView.selected = null;
-    rollingRiskView.selected = null;
+    resetRollingSelections();
     renderPerformance();
   });
   by("performance-accounts").addEventListener("toggle",()=>{

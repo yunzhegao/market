@@ -7,24 +7,24 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>配置模拟 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=simulation-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=grid-1">
+  <link rel="stylesheet" href="./assets/workspace.css?v=grid-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=simulation-1"></script>
-  <script defer src="./assets/workspace.js?v=simulation-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=grid-1"></script>
+  <script defer src="./assets/workspace.js?v=grid-1"></script>
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
-  <script defer src="./assets/performance-model.js?v=risk-1"></script>
-  <script defer src="./assets/portfolio-performance.js?v=statement-performance-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=simulation-1"></script>
+  <script defer src="./assets/performance-model.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-performance.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=grid-1"></script>
   <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
-  <script defer src="./assets/portfolio-targets.js?v=simulation-1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=simulation-1"></script>
-  <script defer src="./assets/portfolio-simulation.js"></script>
-  <script defer src="./assets/portfolio.js?v=simulation-1"></script>
+  <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-simulation.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio.js?v=grid-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -74,15 +74,25 @@
       <h2>导入或录入持仓后开始模拟</h2>
       <p><a class="text-button" href="./portfolio.html#edit-positions">前往组合分析录入持仓</a></p>
     </section>
-    <div id="portfolio-results" class="work-stack" hidden>
-      <div class="decision-columns">
-        <section class="panel work-panel" aria-labelledby="simulation-title">
-          <div class="section-line"><h2 id="simulation-title">换仓方案</h2><button type="button" class="text-button" id="add-trade">添加交易</button></div>
+    <div id="portfolio-results" class="layout-grid" hidden>
+      <section class="panel work-panel grid-full" aria-labelledby="simulation-summary-title">
+        <div class="section-line"><h2 id="simulation-summary-title">核心模拟结果</h2><span id="simulation-summary-basis"></span></div>
+        <dl id="simulation-summary" class="horizontal-metrics"></dl>
+      </section>
+      <section class="panel work-panel grid-wide" aria-labelledby="simulation-title">
+        <div class="section-line">
+          <h2 id="simulation-title">换仓方案</h2>
+          <div class="segments" role="tablist" aria-label="换仓编辑">
+            <button type="button" id="simulation-trades-tab" role="tab" aria-selected="true" aria-pressed="true" aria-controls="simulation-trades" data-simulation-tab="trades">交易清单</button>
+            <button type="button" id="simulation-targets-tab" role="tab" aria-selected="false" aria-pressed="false" aria-controls="trade-targets" data-simulation-tab="targets" tabindex="-1">目标持仓</button>
+          </div>
+        </div>
+        <div id="simulation-trades" role="tabpanel" aria-labelledby="simulation-trades-tab">
           <div id="trade-list"></div>
+          <button type="button" class="text-button" id="add-trade">添加交易</button>
           <p class="work-error" id="simulation-error" role="status"></p>
-        </section>
-        <section class="panel work-panel" id="trade-targets" aria-labelledby="target-heading">
-          <div class="section-line"><h2 id="target-heading">目标持仓</h2></div>
+        </div>
+        <div id="trade-targets" role="tabpanel" aria-labelledby="simulation-targets-tab" hidden>
               <form id="target-form" class="target-fields">
                 <label>账户 <select name="account" required></select></label>
                 <label>代码 <input name="symbol" type="text" maxlength="19" required autocomplete="off"></label>
@@ -99,23 +109,41 @@
               <div class="work-table-wrap"><table class="work-table" id="target-table"></table></div>
               <div class="page-tools"><button type="button" class="text-button" id="generate-target-trades">按目标生成操作</button></div>
               <p class="work-note" id="target-status" role="status"></p>
-        </section>
-      </div>
-      <section class="panel work-panel" aria-labelledby="simulation-comparison-title">
-        <div class="section-line"><h2 id="simulation-comparison-title">资产配置变化</h2><div class="page-tools">
-          <label>关注行业 <select id="simulation-sector"></select></label>
+        </div>
+      </section>
+      <section class="panel work-panel grid-narrow" aria-labelledby="simulation-funding-title">
+        <div class="section-line"><h2 id="simulation-funding-title">账户资金与交易成本</h2></div>
+        <dl id="simulation-funding-summary" class="horizontal-metrics"></dl>
+        <div id="trade-funding">
+          <p class="work-note" id="trade-funding-status" role="status"></p>
+          <div class="page-tools"><label>查看账户 <select id="funding-account" aria-label="查看账户资金"></select></label></div>
+          <div class="work-table-wrap"><table class="work-table" id="trade-funding-table"></table></div>
+        </div>
+        <details class="work-method">
+          <summary>换汇与费用</summary>
+          <button type="button" class="text-button" id="add-exchange">添加换汇</button>
+          <div id="exchange-list"></div>
+        </details>
+      </section>
+      <section class="panel work-panel grid-half" aria-labelledby="simulation-comparison-title">
+        <div class="section-line">
+          <h2 id="simulation-comparison-title">资产配置对比</h2>
           <div class="segments" role="group" aria-label="配置比较维度">
             <button type="button" data-allocation-compare="positions" aria-pressed="true">持仓</button>
             <button type="button" data-allocation-compare="sectors" aria-pressed="false">行业</button>
             <button type="button" data-allocation-compare="regions" aria-pressed="false">上市地区</button>
           </div>
-        </div></div>
-        <div class="work-table-wrap"><table class="work-table" id="simulation-allocation-table"></table></div>
+        </div>
+        <div id="simulation-allocation-summary" class="allocation-comparison"></div>
         <p class="work-note" id="simulation-allocation-note"></p>
-        <details class="work-method">
-          <summary>现金、关注行业及集中度对比</summary>
-          <div class="work-table-wrap"><table class="work-table" id="simulation-table"></table></div>
-        </details>
+      </section>
+      <section class="panel work-panel grid-half" aria-labelledby="simulation-weights-title">
+        <div class="section-line"><h2 id="simulation-weights-title">权重变化与集中度</h2><label>关注行业 <select id="simulation-sector"></select></label></div>
+        <div class="work-table-wrap"><table class="work-table" id="simulation-table"></table></div>
+      </section>
+      <details class="panel work-panel work-method grid-full">
+        <summary>完整资产配置明细</summary>
+        <div class="work-table-wrap"><table class="work-table" id="simulation-allocation-table"></table></div>
             <details class="work-method" id="simulation-risk" hidden>
               <summary>换仓前后历史风险</summary>
               <p class="work-note">用操作前、后的参考市值权重回测整个组合，每期恢复各自目标权重，采用风险区间内双方共同有行情的连续日期。成交价格、费用和现金变化计入换仓后的起始权重。</p>
@@ -130,37 +158,52 @@
               <summary>各标的重叠敞口变化</summary>
               <div class="work-table-wrap"><table class="work-table" id="simulation-exposure"></table></div>
             </details>
-      </section>
-      <section class="panel work-panel decision-budget" aria-labelledby="real-budget-title">
+      </details>
+      <section class="panel work-panel decision-budget grid-half" aria-labelledby="real-budget-title">
         <div class="section-line"><h2 id="real-budget-title">动态加仓风险预算</h2><span id="real-budget-date"></span></div>
         <div class="decision-budget-grid">
           <div class="decision-budget-controls">
             <label>最大回撤目标 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" value="15"></label>
             <label>拟新增股票仓位 <output id="real-budget-add-value"></output>
-              <input id="real-budget-add" type="range" min="0" max="6000" step="1" value="0"></label>
+              <input id="real-budget-add" type="range" min="0" max="10000" step="10" value="0"></label>
             <label>非现金资产下跌幅度 <output id="real-budget-shock-value"></output>
-              <input id="real-budget-shock" type="range" min="0" max="25" step="0.5" value="10"></label>
+              <input id="real-budget-shock" type="range" min="5" max="25" step="1" value="10"></label>
             <details class="work-method"><summary>已核对日敞口</summary>
               <label>非现金敞口 <input id="real-budget-exposure" type="number" min="0" step="any" placeholder="默认按持仓结构推算"></label>
             </details>
+            <details class="work-method"><summary>现金储备与可用资金约束</summary>
+              <div class="budget-constraint-fields">
+                <label>最低现金储备 % <input id="budget-reserve" type="number" min="0" max="100" step="any" placeholder="请输入"></label>
+                <label>买入账户 <select id="budget-account"></select></label>
+                <label>结算币种 <select id="budget-currency"></select></label>
+                <label>买入行业 <select id="budget-industry"></select></label>
+              </div>
+              <p class="work-note" id="budget-constraint-note"></p>
+            </details>
           </div>
           <div>
-            <dl class="risk-overview" id="real-budget-metrics" aria-live="polite"></dl>
+            <dl class="risk-overview horizontal-metrics" id="real-budget-metrics" aria-live="polite"></dl>
             <p class="work-note" id="real-budget-status" role="status"></p>
-            <p class="work-note">现金和现金替代在此情景中保持稳定。完成净值核对后，以核对日净值为起点，按交易模拟前后的估值比例推算情景结果。</p>
+            <p class="work-note">以最近核对净值为基准。压力模型假设现金和现金替代稳定。</p>
           </div>
         </div>
       </section>
-      <section class="panel work-panel" aria-labelledby="stress-title">
-        <div class="section-line"><h2 id="stress-title">压力测试与联合情景</h2><button type="button" class="text-button" id="edit-stress">调整冲击参数</button></div>
-        <div id="simulation-stress-chart" aria-label="压力情景损益前后对比"></div>
-            <details class="work-method" id="crypto-allocation-stress">
+      <section class="panel work-panel grid-half" aria-labelledby="stress-title">
+        <div class="section-line"><h2 id="stress-title">压力测试</h2><a class="text-button" id="open-joint-stress" href="#joint-stress">联合情景</a></div>
+        <div id="simulation-stress-chart" aria-label="主要压力情景损益前后对比"></div>
+      </section>
+      <details class="panel work-panel work-method grid-full">
+        <summary>完整压力情景与冲击参数</summary>
+        <button type="button" class="text-button" id="edit-stress">调整冲击参数</button>
+        <div id="simulation-stress-detail-chart" aria-label="全部压力情景损益前后对比"></div>
+      </details>
+            <details class="panel work-panel work-method grid-half" id="crypto-allocation-stress">
               <summary>加密资产配置压力测试</summary>
               <div class="crypto-stress-fields">
-                <label>假设配置占比 <output id="crypto-stress-weight-label"></output><input id="crypto-stress-weight" type="range" min="0" max="100" step="0.5" value="3"></label>
+                <label>假设配置占比 <output id="crypto-stress-weight-label"></output><input id="crypto-stress-weight" type="range" min="0" max="20" step="0.5" value="3"></label>
                 <label>假设价格跌幅 <output id="crypto-stress-drop-label"></output><input id="crypto-stress-drop" type="range" min="0" max="100" value="60"></label>
               </div>
-              <dl class="risk-overview" id="crypto-stress-summary" aria-live="polite"></dl>
+              <dl class="risk-overview horizontal-metrics" id="crypto-stress-summary" aria-live="polite"></dl>
               <p class="work-note">假设用现金或现金替代换入加密资产，其余持仓价格不变。</p>
               <div class="page-tools">
                 <label>额外冲击 <select id="crypto-stress-target" aria-label="选择稳定币或平台"><option value="">请选择稳定币或平台</option></select></label>
@@ -168,20 +211,12 @@
               </div>
               <p class="work-note" id="crypto-stress-target-result" aria-live="polite"></p>
             </details>
-            <details class="work-method" id="joint-stress">
+            <details class="panel work-panel work-method grid-half" id="joint-stress">
               <summary>联合压力测试</summary>
+              <p class="work-note" id="joint-stress-count"></p>
               <div class="page-tools" id="joint-stress-choices"></div>
               <p class="work-note" id="joint-stress-result" aria-live="polite"></p>
             </details>
-      </section>
-      <section class="panel work-panel" aria-labelledby="simulation-funding-title">
-        <div class="section-line"><h2 id="simulation-funding-title">账户资金与交易成本</h2><button type="button" class="text-button" id="add-exchange">添加换汇</button></div>
-        <div id="exchange-list"></div>
-        <div id="trade-funding">
-          <p class="work-note" id="trade-funding-status" role="status"></p>
-          <div class="work-table-wrap"><table class="work-table" id="trade-funding-table"></table></div>
-        </div>
-      </section>
     </div>
   </main>
   <input type="file" id="import-simulation" accept=".json,application/json" hidden>

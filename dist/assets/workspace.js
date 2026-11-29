@@ -16,6 +16,19 @@ function marketSpark(values,direction) {
     +'"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="1.15" vector-effect="non-scaling-stroke"/></svg>';
 }
 
+function signedBars(rows, format, fallback = "暂无可用数据") {
+  const values = rows.filter(([label,value]) => label && fnum(value));
+  if (!values.length) return '<p class="work-note">' + esc(fallback) + '</p>';
+  const largest = Math.max(1e-8,...values.map(([,value]) => Math.abs(value)));
+  return '<ul class="signed-bars">' + values.map(([label,value]) => {
+    const width = Math.abs(value) / largest * 50;
+    const start = value < 0 ? 50 - width : 50;
+    return '<li><span>' + esc(label) + '</span><span class="signed-bar-track" aria-hidden="true"><i class="'
+      + tone(value) + '" style="--bar-start:' + start + '%;--bar-width:' + width + '%"></i></span><strong class="'
+      + tone(value) + '">' + esc(format(value)) + '</strong></li>';
+  }).join("") + '</ul>';
+}
+
 const storageKeys = {portfolio:"market-observation-portfolio-v1", theme:"market-monitor-theme"};
 const configured = window.MARKET_LIVE_CONFIG?.apiBase?.replace(/\/$/, "");
 const endpoint = configured || ".";
