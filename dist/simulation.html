@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>配置模拟 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=grid-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=grid-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=grid-3">
+  <link rel="stylesheet" href="./assets/workspace.css?v=grid-3">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
@@ -18,13 +18,13 @@
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
   <script defer src="./assets/performance-model.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-performance.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-performance.js?v=grid-3"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=grid-3"></script>
   <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
   <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=grid-2"></script>
-  <script defer src="./assets/portfolio-simulation.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio.js?v=grid-2"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=grid-3"></script>
+  <script defer src="./assets/portfolio-simulation.js?v=grid-3"></script>
+  <script defer src="./assets/portfolio.js?v=grid-3"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -79,7 +79,8 @@
         <div class="section-line"><h2 id="simulation-summary-title">核心模拟结果</h2><span id="simulation-summary-basis"></span></div>
         <dl id="simulation-summary" class="horizontal-metrics"></dl>
       </section>
-      <section class="panel work-panel grid-wide" aria-labelledby="simulation-title">
+      <div class="decision-stack grid-half">
+      <section class="panel work-panel decision-trades" aria-labelledby="simulation-title">
         <div class="section-line">
           <h2 id="simulation-title">换仓方案</h2>
           <div class="segments" role="tablist" aria-label="换仓编辑">
@@ -89,7 +90,7 @@
         </div>
         <div id="simulation-trades" role="tabpanel" aria-labelledby="simulation-trades-tab">
           <div id="trade-list"></div>
-          <button type="button" class="text-button" id="add-trade">添加交易</button>
+          
           <p class="work-error" id="simulation-error" role="status"></p>
         </div>
         <div id="trade-targets" role="tabpanel" aria-labelledby="simulation-targets-tab" hidden>
@@ -111,7 +112,52 @@
               <p class="work-note" id="target-status" role="status"></p>
         </div>
       </section>
-      <section class="panel work-panel grid-narrow" aria-labelledby="simulation-funding-title">
+      <section class="panel work-panel decision-allocation" aria-labelledby="simulation-comparison-title">
+        <div class="section-line">
+          <h2 id="simulation-comparison-title">资产配置对比</h2>
+          <div class="segments" role="group" aria-label="配置比较维度">
+            <button type="button" data-allocation-compare="positions" aria-pressed="true">持仓</button>
+            <button type="button" data-allocation-compare="sectors" aria-pressed="false">行业</button>
+            <button type="button" data-allocation-compare="regions" aria-pressed="false">上市地区</button>
+          </div>
+        </div>
+        <div id="simulation-allocation-summary" class="allocation-comparison"></div>
+        <p class="work-note" id="simulation-allocation-note"></p>
+      </section>
+      <section class="panel work-panel decision-budget decision-risk-budget" aria-labelledby="real-budget-title">
+        <div class="section-line"><h2 id="real-budget-title">动态加仓风险预算</h2><span id="real-budget-date"></span></div>
+        <div class="decision-budget-grid">
+          <div class="decision-budget-controls">
+            <label>最大回撤目标 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" value="15"></label>
+            <label>拟新增股票仓位 <output id="real-budget-add-value"></output>
+              <input id="real-budget-add" type="range" min="0" max="10000" step="10" value="0"></label>
+            <label>非现金资产下跌幅度 <output id="real-budget-shock-value"></output>
+              <input id="real-budget-shock" type="range" min="5" max="25" step="1" value="10"></label>
+            <details class="work-method"><summary>已核对日敞口</summary>
+              <p class="work-note">使用核对日的非现金市值，可单独估算当日压力模型上限。</p>
+              <label>非现金敞口 <input id="real-budget-exposure" type="number" min="0" step="any" placeholder="填写该核对日金额"></label>
+            </details>
+            <details class="work-method"><summary>账户资金与集中度约束</summary>
+              <div class="budget-constraint-fields">
+                <label>最低现金储备 % <input id="budget-reserve" type="number" min="0" max="100" step="any" placeholder="请输入"></label>
+                <label>买入账户 <select id="budget-account"></select></label>
+                <label>结算币种 <select id="budget-currency"></select></label>
+                <label>新增股票代码 <input id="budget-symbol" maxlength="19" autocomplete="off" placeholder="如 SPYM"></label>
+                <label>买入行业 <select id="budget-industry"></select></label>
+              </div>
+              <p class="work-note" id="budget-constraint-note"></p>
+            </details>
+          </div>
+          <div>
+            <dl class="risk-overview horizontal-metrics" id="real-budget-metrics" aria-live="polite"></dl>
+            <p class="work-note" id="real-budget-status" role="status"></p>
+            <p class="work-note">压力模型假设现金和现金替代稳定。</p>
+          </div>
+        </div>
+      </section>
+      </div>
+      <div class="decision-stack grid-half">
+      <section class="panel work-panel decision-funding" aria-labelledby="simulation-funding-title">
         <div class="section-line"><h2 id="simulation-funding-title">账户资金与交易成本</h2></div>
         <dl id="simulation-funding-summary" class="horizontal-metrics"></dl>
         <div id="trade-funding">
@@ -125,24 +171,18 @@
           <div id="exchange-list"></div>
         </details>
       </section>
-      <section class="panel work-panel grid-half" aria-labelledby="simulation-comparison-title">
-        <div class="section-line">
-          <h2 id="simulation-comparison-title">资产配置对比</h2>
-          <div class="segments" role="group" aria-label="配置比较维度">
-            <button type="button" data-allocation-compare="positions" aria-pressed="true">持仓</button>
-            <button type="button" data-allocation-compare="sectors" aria-pressed="false">行业</button>
-            <button type="button" data-allocation-compare="regions" aria-pressed="false">上市地区</button>
-          </div>
-        </div>
-        <div id="simulation-allocation-summary" class="allocation-comparison"></div>
-        <p class="work-note" id="simulation-allocation-note"></p>
-      </section>
-      <section class="panel work-panel grid-half" aria-labelledby="simulation-weights-title">
+      <section class="panel work-panel decision-weights" aria-labelledby="simulation-weights-title">
         <div class="section-line"><h2 id="simulation-weights-title">权重变化与集中度</h2><label>关注行业 <select id="simulation-sector"></select></label></div>
         <div class="work-table-wrap"><table class="work-table" id="simulation-table"></table></div>
       </section>
+      <section class="panel work-panel decision-stress" aria-labelledby="stress-title">
+        <div class="section-line"><h2 id="stress-title">压力测试</h2><a class="text-button" id="open-joint-stress" href="#joint-stress">联合情景</a></div>
+        <div id="simulation-stress-chart" aria-label="主要压力情景损益前后对比"></div>
+      </section>
+      </div>
       <details class="panel work-panel work-method grid-full">
         <summary>完整资产配置明细</summary>
+        <div class="work-table-wrap"><table class="work-table" id="simulation-concentration-detail"></table></div>
         <div class="work-table-wrap"><table class="work-table" id="simulation-allocation-table"></table></div>
             <details class="work-method" id="simulation-risk" hidden>
               <summary>换仓前后历史风险</summary>
@@ -159,39 +199,6 @@
               <div class="work-table-wrap"><table class="work-table" id="simulation-exposure"></table></div>
             </details>
       </details>
-      <section class="panel work-panel decision-budget grid-half" aria-labelledby="real-budget-title">
-        <div class="section-line"><h2 id="real-budget-title">动态加仓风险预算</h2><span id="real-budget-date"></span></div>
-        <div class="decision-budget-grid">
-          <div class="decision-budget-controls">
-            <label>最大回撤目标 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" value="15"></label>
-            <label>拟新增股票仓位 <output id="real-budget-add-value"></output>
-              <input id="real-budget-add" type="range" min="0" max="10000" step="10" value="0"></label>
-            <label>非现金资产下跌幅度 <output id="real-budget-shock-value"></output>
-              <input id="real-budget-shock" type="range" min="5" max="25" step="1" value="10"></label>
-            <details class="work-method"><summary>已核对日敞口</summary>
-              <label>非现金敞口 <input id="real-budget-exposure" type="number" min="0" step="any" placeholder="默认按持仓结构推算"></label>
-            </details>
-            <details class="work-method"><summary>现金储备与可用资金约束</summary>
-              <div class="budget-constraint-fields">
-                <label>最低现金储备 % <input id="budget-reserve" type="number" min="0" max="100" step="any" placeholder="请输入"></label>
-                <label>买入账户 <select id="budget-account"></select></label>
-                <label>结算币种 <select id="budget-currency"></select></label>
-                <label>买入行业 <select id="budget-industry"></select></label>
-              </div>
-              <p class="work-note" id="budget-constraint-note"></p>
-            </details>
-          </div>
-          <div>
-            <dl class="risk-overview horizontal-metrics" id="real-budget-metrics" aria-live="polite"></dl>
-            <p class="work-note" id="real-budget-status" role="status"></p>
-            <p class="work-note">以最近核对净值为基准。压力模型假设现金和现金替代稳定。</p>
-          </div>
-        </div>
-      </section>
-      <section class="panel work-panel grid-half" aria-labelledby="stress-title">
-        <div class="section-line"><h2 id="stress-title">压力测试</h2><a class="text-button" id="open-joint-stress" href="#joint-stress">联合情景</a></div>
-        <div id="simulation-stress-chart" aria-label="主要压力情景损益前后对比"></div>
-      </section>
       <details class="panel work-panel work-method grid-full">
         <summary>完整压力情景与冲击参数</summary>
         <button type="button" class="text-button" id="edit-stress">调整冲击参数</button>
@@ -201,7 +208,7 @@
               <summary>加密资产配置压力测试</summary>
               <div class="crypto-stress-fields">
                 <label>假设配置占比 <output id="crypto-stress-weight-label"></output><input id="crypto-stress-weight" type="range" min="0" max="20" step="0.5" value="3"></label>
-                <label>假设价格跌幅 <output id="crypto-stress-drop-label"></output><input id="crypto-stress-drop" type="range" min="0" max="100" value="60"></label>
+                <label>假设价格跌幅 <output id="crypto-stress-drop-label"></output><input id="crypto-stress-drop" type="range" min="10" max="100" step="5" value="60"></label>
               </div>
               <dl class="risk-overview horizontal-metrics" id="crypto-stress-summary" aria-live="polite"></dl>
               <p class="work-note">假设用现金或现金替代换入加密资产，其余持仓价格不变。</p>

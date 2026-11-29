@@ -300,7 +300,7 @@ function showHoldings(report) {
       ? '<small>正式收盘 ' + money(regular.price) + ' · ' + esc(quoteStamp({...quote,...regular,observationDate:null},"")) + '</small>' : "";
     return [
       td('<strong>'+esc(row.kind==="cash"?row.currency+" 现金":row.symbol)+'</strong>'+(row.name?'<small>'+esc(row.name)+'</small>':"")+'<small>'+esc((cashClass(row)==="equivalent"?"现金替代 · ":cashClass(row)==="book"?"账面现金 · ":"")+row.accounts.join(" / "))+'</small>'),
-      td(esc(row.roles.join(" / "))),
+      td('<span class="holding-role" title="'+esc(row.roles.join(" / "))+'">'+esc(row.roles.join(" / "))+'</span>'),
       td(fmt(row.quantity,4)+" "+esc(row.kind==="cash"?row.currency:"")),
       td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":"手动价")+'</small>'+closeReference),
       td(money(row.marketValue)+(row.incomplete?'<small>有待补数据</small>':"")),
@@ -362,7 +362,7 @@ function showExposure(report,sectors) {
   }
 }
 
-function compare(before, after, beforeConcentration, afterConcentration, sectors, afterSectors) {
+function compare(before, after, beforeConcentration, afterConcentration, sectors, afterSectors, funding) {
   const industry = by("simulation-sector").value;
   const industryWeights = (report, exposure) => {
     if (!report || report.validCount !== report.values.length) return [];
@@ -405,7 +405,20 @@ function compare(before, after, beforeConcentration, afterConcentration, sectors
     ? '<small>'+esc(cashBreakdown(cash))+'</small><small>'+esc(usableCash(cash))+'</small>' : ""));
   metrics.push([td("现金"),cashCell(beforeCash),cashCell(afterCash),
     td(beforeCash&&afterCash ? signedMoney(cashTotal(afterCash)-cashTotal(beforeCash)) : "—")]);
-  table("simulation-table",["比较指标","操作前","操作后","变化"],metrics);
+  table("simulation-concentration-detail",["比较指标","当前","模拟","变化"],metrics);
+  const reserve = simulationConstraintSettings().reserve;
+  const row = (title,a,b,limit,format=ratio,direction=1) => [
+    td(esc(title)),td(format(a)),td(format(b),fnum(b) && fnum(limit) && (b-limit)*direction>0 ? "down" : ""),td(direction<0 && !fnum(limit) ? "未设下限" : format(limit)),
+  ];
+  const name = sectorNames[industry] || "关注行业";
+  table("simulation-table",["指标","当前","模拟","约束"],[
+    row("现金及现金替代",cashWeight(before),cashWeight(after),reserve,ratio,-1),
+    row("最大个股穿透敞口",beforeConcentration.largest.value,afterConcentration?.largest.value,analysisLimits.largest),
+    row("前三大个股敞口",beforeConcentration.topThree.value,afterConcentration?.topThree.value,analysisLimits.topThree),
+    row(name+"敞口 · 已知",sectorBefore[2],sectorAfter[2],analysisLimits.largestIndustry),
+    row("重叠敞口 · 已知",before.overlap,after?.overlap,null),
+    row("资金缺口",0,funding.total,0,money),
+  ]);
 }
 
 function compareExposure(before,after) {
@@ -441,27 +454,30 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
   const error = outcome?.errors.join(" ");
   if (by("simulation-error")) by("simulation-error").textContent = error || "";
   const beforeConcentration = concentrationSnapshot(report,sectors);
-  const afterSectors = after ? sectorExposure(after,portfolio,demo) : null;
-  const afterConcentration = after ? concentrationSnapshot(after,afterSectors) : null;
+  const noTrades = !orders.length && !exchanges.length;
+  const comparisonAfter = noTrades && portfolioSimulationPage ? report : after;
+  const afterSectors = comparisonAfter === report ? sectors : after ? sectorExposure(after,portfolio,demo) : null;
+  const afterConcentration = comparisonAfter ? concentrationSnapshot(comparisonAfter,afterSectors) : null;
+  const funding = targetFunding(outcome,rates);
   if (by("simulation-table")) {
-    compare(report,after,beforeConcentration,afterConcentration,sectors,afterSectors);
-    renderTargetPlan(report, after, outcome, rates);
+    compare(report,comparisonAfter,beforeConcentration,afterConcentration,sectors,afterSectors,funding);
+    renderTargetPlan(report, comparisonAfter, outcome, rates);
     renderTargetFunding(outcome, rates);
-    compareExposure(report,after);
+    compareExposure(report,comparisonAfter);
   }
   const stressImpact = (view, scenario) => view && view.validCount === view.values.length
     ? stressResult(view,scenario,portfolio.base) : null;
   const stress = portfolio.scenarios.map(scenario => ({name:scenario.name, assumptions:scenario,
-    before:stressImpact(report,scenario), after:stressImpact(after,scenario)}));
-  updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome.errors,targetFunding(outcome,rates));
-  Object.assign(simulationAnalysis,{rates,activeSectors:after ? afterSectors : sectors});
+    before:stressImpact(report,scenario), after:stressImpact(comparisonAfter,scenario)}));
+  updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome.errors,funding);
+  Object.assign(simulationAnalysis,{rates,noTrades,comparisonAfter,activeSectors:after ? afterSectors : sectors});
   if (by("stress-table")) {
     table("stress-table",["情景","当前组合损益","占当前市值"],stress.map(row => [
       td(esc(row.name)),td(signedMoney(row.before)),td(pctText(fnum(row.before) && report.nav>0 ? row.before/report.nav*100 : null)),
     ]),"暂无压力情景");
   }
   if (portfolioSimulationPage) {
-    renderSimulationAllocation(report,after,sectors,afterSectors);
+    renderSimulationAllocation(report,comparisonAfter,sectors,afterSectors);
     renderJointStress();
     renderRealBudget();
   }
@@ -522,22 +538,21 @@ function orderClassification(value) {
 function drawOrders() {
   if (!by("trade-list")) return;
   const accounts = [...new Set(portfolio.positions.map(row=>row.account))];
-  if (!orders.length) {
-    by("trade-list").innerHTML = '<p class="work-note">添加买入或卖出，查看换仓后集中度、现金和压力损失。</p>';
-    return;
-  }
-  by("trade-list").innerHTML = orders.map((order,index)=>{
+  const draft = {account:accounts[0],side:"sell",symbol:"",quantity:"",price:"",fee:"0",currency:portfolio.base};
+  by("trade-list").innerHTML = [...orders,draft].map((order,index)=>{
+    const isDraft = index === orders.length;
     const field = (text,control)=>'<label>'+text+control+'</label>';
     const select = (name,content)=>'<select data-order-field="'+name+'">'+content+'</select>';
     const entry = (name,value,numeric=false)=>'<input data-order-field="'+name+'" '+(numeric?'type="number" step="any" min="0"':'type="text" placeholder="如 SPYM"')+' value="'+esc(value)+'">';
-    return '<div class="trade-entry" data-order="'+index+'"><div class="trade-fields">'
+    return '<div class="trade-entry" data-order="'+(isDraft ? "draft" : index)+'"><div class="trade-fields">'
       + field("账户",select("account",options(Object.fromEntries(accounts.map(x=>[x,x])),order.account)))
       + field("方向",select("side",options({sell:"卖出",buy:"买入"},order.side)))
-      + field("代码",entry("symbol",order.symbol))
+      + field("证券代码",entry("symbol",order.symbol))
       + field("数量",entry("quantity",order.quantity,true))
-      + field("价格",entry("price",order.price,true))
+      + field("假设成交价",entry("price",order.price,true))
       + field("费用",entry("fee",order.fee,true))
-      + '<button type="button" class="compact-button" aria-label="移除此操作" data-remove-order>×</button></div>'
+      + (isDraft ? '<button type="button" class="compact-button" data-add-order>加入方案</button>'
+        : '<button type="button" class="compact-button" aria-label="移除此操作" data-remove-order>×</button>')+'</div>'
       + '<div class="trade-options">'+field("币种",select("currency",currencyOptions(order.currency)))+
       field("新标的分类",select("classification",orderClassification(order.classification)))
       + field("个股行业",select("sector",sectorOptions(order.sector)))
@@ -546,32 +561,45 @@ function drawOrders() {
 }
 
 by("trade-list")?.addEventListener("click",event=>{
-  if (!event.target.closest("[data-remove-order]")) return;
-  const index = Number(event.target.closest("[data-order]").dataset.order);
-  orders.splice(index,1);
+  const button = event.target.closest("[data-add-order],[data-remove-order]");
+  if (!button) return;
+  const entry = button.closest("[data-order]");
+  if (button.hasAttribute("data-add-order")) {
+    const order = Object.fromEntries([...entry.querySelectorAll("[data-order-field]")].map(field=>[field.dataset.orderField,field.value]));
+    const {symbol} = orderSymbol(order.symbol,order.currency,order.classification);
+    if (!symbol || !symbolValid(symbol) || !(Number(order.quantity)>0) || !(Number(order.price)>0) || Number(order.fee)<0) {
+      by("simulation-error").textContent = "请填写有效的证券代码、数量和成交价。";
+      return;
+    }
+    orders.push(order);
+  } else orders.splice(Number(entry.dataset.order),1);
   saveSimulationOrders();
   drawOrders();
   draw();
+  if (button.hasAttribute("data-add-order")) {
+    by("trade-list").querySelector('[data-order="draft"] [data-order-field="symbol"]')?.focus();
+    refreshPortfolioQuotes();
+    requestSimulationHistory();
+  }
+});
+by("trade-list")?.addEventListener("keydown",event=>{
+  if (event.key!=="Enter" || event.target.tagName!=="INPUT") return;
+  const button = event.target.closest('[data-order="draft"]')?.querySelector("[data-add-order]");
+  if (!button) return;
+  event.preventDefault();
+  button.click();
 });
 by("trade-list")?.addEventListener("input",event=>{
   const name = event.target.dataset.orderField;
-  if (!name) return;
-  orders[Number(event.target.closest("[data-order]").dataset.order)][name] = event.target.value;
+  const index = event.target.closest("[data-order]")?.dataset.order;
+  if (!name || index === "draft") return;
+  orders[Number(index)][name] = event.target.value;
   saveSimulationOrders();
   const rates = effectiveRates(autoRates,portfolio.rates);
   showSimulation(analyzePortfolio(portfolioRowsNow(),rates),rates);
   renderSimulationRisk();
   requestSimulationHistory();
 });
-by("add-trade")?.addEventListener("click",()=>{
-  const account = portfolio.positions[0]?.account || "";
-  orders.push({account,side:"sell",symbol:"",quantity:"",price:"",fee:"0",currency:portfolio.base,classification:""});
-  saveSimulationOrders();
-  drawOrders();
-  draw();
-  by("trade-list").querySelector(".trade-entry:last-child input")?.focus();
-});
-
 const positionsFields = [
   ["account","账户","text"],["symbol","代码","text"],["name","名称","text"],["kind","类别","kind"],
   ["currency","币种","currency"],["quantity","数量 / 现金","number"],["price","现价","number"],

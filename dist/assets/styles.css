@@ -410,3 +410,9 @@ dialog::backdrop {background:#15213265}
 .signal-breadth .metric-timing,.signal-credit .metric-timing {margin-top:.25rem}
 #credit-rows {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.2rem;margin-top:.28rem}
 #credit-rows .metric-button {min-width:0;gap:.12rem;flex-wrap:wrap}
+
+.signal-card .spark-graph {min-height:48px}
+.spark-axis-label {position:absolute;transform:translateY(-50%);white-space:nowrap;line-height:1;font-size:.63rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.spark-axis-reference {color:var(--ink);font-weight:650}
+.spark-references {display:flex;flex-wrap:wrap;gap:.12rem .45rem;text-align:left;color:var(--muted);font-size:.62rem;line-height:1.2}
+:is(.signal-breadth,.signal-credit) .context-metric :is(strong,small) {margin-inline-start:.26rem}

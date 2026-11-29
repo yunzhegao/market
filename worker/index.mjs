@@ -25,7 +25,7 @@ const market = {
   SPYM: "SPYM", VIX: "^VIX", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "DX-Y.NYB", GOLD: "GC=F", WTI: "CL=F",
 };
-const fred = {OAS: "BAMLH0A0HYM2", IGOAS: "BAMLC0A0CM", DGS2: "DGS2", DGS5: "DGS5", DGS10: "DGS10", DGS30: "DGS30"};
+const fred = {OAS: "BAMLH0A0HYM2", IGOAS: "BAMLC0A0CM", DGS3MO: "DGS3MO", DGS2: "DGS2", DGS5: "DGS5", DGS10: "DGS10", DGS30: "DGS30"};
 const eastDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -253,8 +253,8 @@ async function getQuote(key, detailed = false) {
   throw new Error("quote sources unavailable");
 }
 
-async function getFred(key) {
-  const start = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
+async function getFred(key, days = 45) {
+  const start = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
   const url = "https://fred.stlouisfed.org/graph/fredgraph.csv?" + new URLSearchParams({id: fred[key], cosd: start});
   const csv = await upstream(url, "csv");
   const rows = csv.trim().split(/\r?\n/).slice(1).flatMap(line => {
@@ -1079,6 +1079,10 @@ export default {
         return Response.json({error:"symbols"},{status:400,headers});
       }
       return Response.json({listings:await adrListings(symbols)},{headers});
+    }
+    if (scope === "risk-reference-rate") {
+      const rates = await getFred("DGS3MO", 420).catch(()=>null);
+      return Response.json({rates}, {status:rates ? 200 : 503,headers});
     }
     if (scope === "world-yields") {
       const observations = await worldTreasury();

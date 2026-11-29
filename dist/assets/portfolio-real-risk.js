@@ -127,6 +127,34 @@ function syncRealBudgetFields(series, force = false) {
   exposure.disabled = series?.state !== "ready";
 }
 
+const realDrawdownThresholds = {warning:.10,stop:.12,reduce:.13,reduceUpper:.14};
+
+function renderRealDrawdown(series) {
+  const target = by("real-drawdown");
+  if (!target) return;
+  target.hidden = series?.state!=="ready";
+  if (target.hidden) return;
+  const stored = realRiskAssumptions(series.to).limit;
+  const limit = stored>0 && stored<1 ? stored : .15;
+  const depth = Math.max(0,-series.latest.drawdown);
+  const remaining = limit-depth;
+  const {warning,stop,reduce,reduceUpper} = realDrawdownThresholds;
+  const scale = depth => Math.min(100,depth/limit*100);
+  const thresholds = [
+    [warning,"10% 警戒"],[stop,"12% 停买"],
+    [reduce,limit>=reduceUpper ? "13–14% 减仓" : performancePercent(reduce)+" 减仓"],
+  ].filter(([value])=>value<limit);
+  const marks = thresholds.flatMap(([value])=>value===reduce && reduceUpper<limit ? [value,reduceUpper] : [value]);
+  const limitLabel = (limit*100).toLocaleString("en-US",{maximumFractionDigits:2})+"% 上限";
+  const style = depth>=Math.min(stop,limit) ? "drawdown-stop" : depth>=warning ? "drawdown-warning" : "";
+  target.innerHTML = '<div class="section-line"><strong>实盘回撤红线</strong><span class="'+(remaining<0?"down":"")+'">'
+    +(remaining<0?"超过上限 ":"距上限 ")+esc(performancePp(Math.abs(remaining)))+'</span></div>'
+    +'<div class="real-drawdown-track '+style+'" role="meter" aria-label="实盘回撤占上限比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
+    +scale(depth).toFixed(2)+'" aria-valuetext="'+esc(performancePercent(depth)+" 回撤，"+limitLabel)+'">'
+    +'<span style="width:'+scale(depth)+'%"></span>'+marks.map(value=>'<i aria-hidden="true" style="left:'+scale(value)+'%"></i>').join("")+'</div>'
+    +'<ul class="drawdown-thresholds">'+[...thresholds.map(([,label])=>label),limitLabel].map(label=>'<li>'+esc(label)+'</li>').join("")+'</ul>';
+}
+
 function renderRealRisk(book) {
   const status = by("real-risk-status");
   if (!status && !by("real-budget-limit")) return;
@@ -143,6 +171,7 @@ function renderRealRisk(book) {
   by("real-risk-cutoff").textContent = ready ? "截至 " + series.to + " · " + series.base : "";
   by("real-risk-metrics").hidden = !ready;
   by("real-risk-series").hidden = !ready;
+  renderRealDrawdown(series);
   if (!ready) return;
   const intervalReturn = (series.latest.value / series.rows[0].value - 1) * 100;
   realRiskMetrics("real-risk-metrics", [

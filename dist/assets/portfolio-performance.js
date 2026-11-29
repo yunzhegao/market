@@ -340,6 +340,27 @@ function analysisDataset(range,now,{recordedOnly=false,account=performanceScope(
   return {requested,recordedOnly:recordedOnly&&!scenario,result,comparisons,bench,drawdown,scenario:Boolean(scenario)};
 }
 
+function renderRiskContribution(assets) {
+  const usable = assets.filter(row=>fnum(row.weight) && fnum(row.risk));
+  const leading = usable.slice().sort((a,b)=>Math.abs(b.risk)-Math.abs(a.risk)).slice(0,6);
+  const heaviest = usable.reduce((max,row)=>!max || row.weight>max.weight ? row : max,null);
+  if (heaviest && !leading.includes(heaviest)) leading.push(heaviest);
+  const min = Math.min(0,...leading.map(row=>row.risk));
+  const max = Math.max(.01,...leading.flatMap(row=>[row.risk,row.weight]));
+  const zero = -min/(max-min)*100;
+  const bars = row => [row.weight,row.risk].map((value,index) => {
+    const end = (value-min)/(max-min)*100;
+    const label = (index ? "波动风险贡献 " : "平均持仓权重 ")+performancePercent(value);
+    return '<div class="contribution-track"><span aria-hidden="true"><i class="contribution-zero" style="left:'+zero+'%"></i>'
+      +'<b class="'+(index && value<0 ? "contribution-negative" : index ? "contribution-risk" : "contribution-weight")
+      +'" style="left:'+Math.min(zero,end)+'%;width:'+Math.abs(end-zero)+'%"></b></span>'
+      +'<strong aria-label="'+esc(label)+'">'+performancePercent(value)+'</strong></div>';
+  }).join("");
+  by("risk-contribution-chart").innerHTML = leading.length ? '<div class="contribution-legend"><span>平均持仓权重</span><span>波动风险贡献</span></div>'
+    +'<ul class="contribution-bars">'+leading.map(row=>'<li><strong>'+esc(row.label)+'</strong><div>'+bars(row)+'</div></li>').join("")+'</ul>'
+    : '<p class="work-note">当前区间的波动风险贡献无法估算。</p>';
+}
+
 function renderRiskAnalysis() {
   if (!by("risk-title")) return;
   const base = portfolio.base, account = performanceScope();
@@ -349,18 +370,27 @@ function renderRiskAnalysis() {
   const data = analysisDataset(riskView.range,Date.now(),{recordedOnly:checkbox.checked});
   const {result,bench,drawdown,recordedOnly} = data;
   const {rows} = result, benchmark = performanceBenchmarks[performanceReference()];
-  const rate = analysisAnnualRate(base);
+  const rateInput = by("risk-free-rate");
+  const manual = fnum(analysisRates[base]);
+  const asOf = rows.at(-1)?.date;
+  if (asOf && !manual) refreshRiskReference();
+  const rate = analysisAnnualRate(base,asOf);
+  const reference = !manual && analysisRateReference(base,asOf);
+  const rateSource = manual ? "手动无风险率 "+performancePercent(rate) : reference
+    ? "美国 3 个月期国债 · "+reference[0]+" · "+performancePercent(rate)
+    : "同币种无风险率待填";
   const risk = performanceRisk(rows,bench,drawdown,rate);
   riskView.report = {...data,rate,risk};
   renderRiskOverview(riskView.report);
   by("risk-account").textContent = account ?? "全部账户";
   by("risk-rate-currency").textContent = base;
-  if (document.activeElement!==by("risk-free-rate") || by("risk-free-rate").dataset.currency!==base) {
-    by("risk-free-rate").value = rate===null ? "" : +(rate*100).toFixed(6);
-    by("risk-free-rate").dataset.currency = base;
+  if (document.activeElement!==rateInput || rateInput.dataset.currency!==base) {
+    rateInput.value = manual ? analysisRates[base] : "";
+    rateInput.dataset.currency = base;
   }
+  rateInput.placeholder = reference ? fmt(reference[1],2)+"（自动）" : "未设置";
   const notes = risk ? [rows[0].date+" – "+rows.at(-1).date,base,risk.observations+" 期",performanceProvenance(result),
-    bench?benchmark.label:"所选基准缺少报价",rate===null?"无风险率待填":"无风险率 "+performancePercent(rate)]
+    bench?benchmark.label:"所选基准缺少报价",rateSource]
     : [recordedOnly && !performanceLoading && result.expected<2 ? "区间内基于持仓记录的估值点不足两个。" : historicalAvailability()];
   if (result.missing?.length) notes.push("缺少 "+result.missing.slice(0,5).join("、"));
   by("risk-status").textContent = notes.join(" · ");
@@ -370,7 +400,7 @@ function renderRiskAnalysis() {
     for (const view of rollingRiskViews) view.plot = null;
     return;
   }
-  by("risk-metrics").innerHTML = performanceRiskMetrics.map(([key,label,pct])=>{
+  by("risk-metrics").innerHTML = performanceRiskMetrics.filter(([key])=>!["maximum","volatility"].includes(key)).map(([key,label,pct])=>{
     const value = risk[key];
     const why = fnum(value) ? "" : '<small>'+esc(riskMetricMissing(key,risk,bench,rate,rows))+'</small>';
     return '<div><dt>'+esc(label)+'</dt><dd>'+(pct?performancePercent(value):fmt(value))+'</dd>'+why+'</div>';
@@ -386,7 +416,7 @@ function renderRiskAnalysis() {
     table("risk-contribution",["持仓","平均资金权重","波动风险占比"],risk.assets.map(row=>[
       td(esc(row.label)),td(performancePercent(row.weight)),td(performancePercent(row.risk)),
     ]));
-
+    renderRiskContribution(risk.assets);
   }
   renderRiskCorrelation();
   for (const view of rollingRiskViews) renderRollingRisk(view);
@@ -404,7 +434,8 @@ function renderRiskCorrelation() {
     ? "按新加坡时间周六估值对齐 · "+sample.observations+" 个完整周 · 每对持仓至少需 12 周"
     : enough ? "" : "至少需要 "+performanceMinimum.ratios+" 期。当前 "+sample.observations+" 期。";
   if (enough) table("risk-correlation",["持仓",...risk.top.map(row=>row.label)],sample.matrix.map((row,i)=>[
-    td(esc(risk.top[i].label)),...row.map(value=>td(fmt(value),value>.65?"risk-aligned":value<-.45?"risk-inverse":"")),
+    td(esc(risk.top[i].label)),...row.map(value=>fnum(value) ? '<td class="correlation-cell '+(value<0 ? "correlation-negative" : "correlation-positive")
+      +'" style="--correlation-intensity:'+Math.min(84,Math.abs(value)*84).toFixed(1)+'%">'+fmt(value)+'</td>' : td("—")),
   ]));
 }
 

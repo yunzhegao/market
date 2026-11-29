@@ -501,3 +501,80 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 #crypto-stress-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
 #risk-data .work-table-wrap {max-width:100%}
 .grid-narrow .decision-fx {grid-template-columns:repeat(3,minmax(0,1fr))}
+
+.holding-role {display:block;max-width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.decision-stack {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.6rem;min-width:0}
+.decision-stack > * {min-width:0}
+@media (max-width:1100px) {
+  .decision-trades .trade-fields {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .decision-trades .trade-fields button {grid-column:1/-1}
+}
+.decision-trades .trade-fields button {justify-self:start}
+.decision-trades [data-order="draft"] {border:1px solid var(--line);border-radius:6px;padding:.35rem}
+.decision-funding .decision-fx {grid-template-columns:repeat(3,minmax(0,1fr))}
+.decision-funding .work-table td,.decision-funding .work-table th,
+.decision-weights .work-table td,.decision-weights .work-table th {padding:.33rem .37rem}
+.decision-weights .work-table td:not(:first-child) {white-space:nowrap}
+.allocation-comparison {text-align:center}
+.allocation-doughnut {position:relative;width:clamp(68px,10vw,126px);aspect-ratio:1;margin:.34rem auto .14rem;border-radius:50%;background:var(--allocation-fill)}
+.allocation-doughnut::after {position:absolute;inset:23%;border-radius:inherit;background:var(--page);content:""}
+.allocation-comparison .allocation-legend {grid-column:1/-1;margin:.05rem 0;text-align:left}
+.allocation-legend li {display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(4.2em,auto));gap:.5rem;font-size:.75rem}
+.allocation-comparison .allocation-legend li>span:first-child {justify-content:flex-start;align-items:center;gap:.35rem}
+.allocation-legend i,.contribution-legend span::before {display:inline-block;flex:none;width:.56rem;height:.56rem;border-radius:2px;background:var(--allocation-key);content:""}
+.allocation-legend strong {text-align:right;font-variant-numeric:tabular-nums}
+.stress-track {grid-template-columns:2.2em minmax(0,1fr) 4.75em;gap:.35rem}
+.stress-magnitude .stress-bar-base::after {left:0}
+.stress-comparison h3 {display:flex;justify-content:space-between;align-items:baseline;gap:.45rem}
+.stress-comparison h3 small {color:var(--muted);font-weight:450;text-align:right}
+.stress-axis>div {display:flex;justify-content:space-between}
+.stress-group+.stress-group {margin-top:.65rem}
+.decision-budget-grid {grid-template-columns:minmax(0,1fr);gap:.5rem}
+.decision-budget-controls {grid-template-columns:repeat(2,minmax(0,1fr));gap:.32rem .6rem}
+.decision-budget-controls>label:first-child,.decision-budget-controls>details {grid-column:1/-1}
+.decision-budget-controls>label:first-child {display:flex;align-items:center}
+#real-budget-limit {width:5.5em}
+.decision-budget .risk-overview {grid-template-columns:repeat(3,minmax(0,1fr))}
+.decision-budget .risk-overview div:nth-last-child(-n+3) {padding:.35rem .22rem 0;border-top:1px solid var(--line)}
+.decision-budget .risk-overview dd {font-size:clamp(.89rem,1.3vw,1.08rem)}
+.real-drawdown {margin-top:.5rem;padding-top:.4rem;border-top:1px solid var(--line)}
+.real-drawdown .section-line {font-size:.77rem}
+.real-drawdown-track {position:relative;height:.48rem;margin:.35rem 0;border-radius:4px;background:var(--subtle)}
+.real-drawdown-track span {display:block;height:100%;background:var(--accent);border-radius:inherit}
+.real-drawdown-track.drawdown-warning span {background:var(--warm)}
+.real-drawdown-track.drawdown-stop span {background:var(--down)}
+.real-drawdown-track i {position:absolute;top:-.1rem;bottom:-.1rem;width:1px;background:var(--chart-guide)}
+.drawdown-thresholds {display:flex;flex-wrap:wrap;justify-content:flex-end;list-style:none;gap:.12rem .8rem;margin:.22rem 0 0;padding:0;color:var(--muted);font-size:.71rem;font-variant-numeric:tabular-nums}
+.contribution-legend {display:flex;flex-wrap:wrap;gap:.28rem .8rem;color:var(--muted);font-size:.73rem}
+.contribution-legend span::before {--allocation-key:var(--chart-guide);margin-right:.25rem;vertical-align:baseline}
+.contribution-legend span:nth-child(2)::before {--allocation-key:var(--accent)}
+.contribution-bars {list-style:none;margin:.35rem 0;padding:0;display:grid;gap:.3rem}
+.contribution-bars li {display:grid;grid-template-columns:minmax(4.6rem,.42fr) minmax(0,1fr);gap:.35rem;align-items:center;font-size:.77rem}
+.contribution-track {display:grid;grid-template-columns:minmax(0,1fr) 5rem;align-items:center;gap:.35rem}
+.contribution-track strong {text-align:right;font-variant-numeric:tabular-nums}
+.contribution-track>span {position:relative;display:block;height:.46rem;border-radius:3px;background:var(--subtle)}
+.contribution-track b,.contribution-zero {position:absolute;inset-block:0;border-radius:3px}
+.contribution-weight {background:var(--chart-guide)}
+.contribution-risk {background:var(--accent)}
+.contribution-negative {background:var(--down)}
+.contribution-track .contribution-zero {z-index:1;width:1px;background:var(--muted)}
+.correlation-legend {display:flex;gap:.36rem;align-items:center;justify-content:flex-end;margin:.27rem 0;font-size:.69rem;color:var(--muted)}
+.correlation-legend i {width:clamp(1.15rem,4vw,3rem);height:.5rem;background:linear-gradient(90deg,color-mix(in srgb,var(--down) 84%,var(--page)),var(--page));border-radius:2px}
+.correlation-legend i:nth-of-type(2) {background:linear-gradient(90deg,var(--page),color-mix(in srgb,var(--accent) 84%,var(--page)))}
+.risk-matrix .correlation-cell {background:color-mix(in srgb,var(--correlation-color) var(--correlation-intensity),var(--page))}
+.correlation-positive {--correlation-color:var(--accent)}
+.correlation-negative {--correlation-color:var(--down)}
+@media (max-width:680px) {
+  .decision-stack {display:contents}
+  .decision-trades {order:1}
+  .decision-funding {order:2}
+  .decision-allocation {order:3}
+  .decision-weights {order:4}
+  .decision-risk-budget {order:5}
+  .decision-stress {order:6}
+  .simulation-page #portfolio-results>details {order:7}
+}
+@media (max-width:450px) {
+  .decision-budget .risk-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .decision-budget .risk-overview div:nth-last-child(3) {border-top:0}
+}

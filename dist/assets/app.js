@@ -422,8 +422,9 @@ function renderChart() {
   const price = value => finite(value) ? "$" + decimal(value) : "—";
   renderTrendValues(byId("spym-trend-values"), trend, mainTrendWindows, price);
   if (byId("history").open) renderTrendValues(byId("history-trend-values"), trend, trendWindows, price);
-  const trendDate = trend.closedOn ? (trend.time ? easternTimestamp(trend.time, true) + " 报价" : trend.closedOn + " 美东收盘")
-    + " · 均线截至 " + trend.closedOn : "等待复权日线";
+  const trendDate = !trend.closedOn ? "等待复权日线" : trend.time
+    ? easternTimestamp(trend.time,true)+" 报价 · 均线截至 "+trend.closedOn
+    : "均线截至 "+trend.closedOn+" 美东收盘";
   htmlText("spym-trend-state","趋势 · " + trendState(trend));
   htmlText("spym-trend-date", trendDate);
   htmlText("history-trend-note", trendDate + "。按完整交易日计算 SMA。乖离率为同口径价格 ÷ 均线 − 1。");
@@ -457,41 +458,55 @@ const sparkData = new Map();
 const sparkViewBox = {width:260,height:57,left:4,right:211,top:6,bottom:51};
 const sparkDotPosition = ([x,y]) => "left:"+x/sparkViewBox.width*100+"%;top:"+y/sparkViewBox.height*100+"%";
 
+const sparkReferences = {
+  "vix-spark":[[20,"20 · 波动升温参考"],[30,"30 · 高波动参考"]],
+  "fear-spark":[[25,"25 · 恐惧参考"],[50,"50 · 中性参考"],[75,"75 · 贪婪参考"]],
+  "breadth-spark":[[50,"50% · 半数成分股"]],
+  "credit-spark":[[3.5,"350 bp · 利差偏宽参考"],[4,"400 bp · 利差走阔参考"],[5,"500 bp · 信用承压参考"]],
+};
+
 function spark(id, rows, caption, format, color) {
   const target = byId(id);
   const points = rows.filter(row => finite(row[1])).slice(-20);
-  const prior = rows.length > points.length ? rows.at(-points.length - 1)?.[1] : undefined;
   const existing = sparkData.get(target);
-  if (existing?.prior === prior && existing?.points.length === points.length && points.every((row, i) =>
+  if (existing?.points.length === points.length && points.every((row,i) =>
     row[0] === existing.points[i][0] && row[1] === existing.points[i][1] && row[5] === existing.points[i][5])) return;
-  sparkData.set(target, {points, format, prior});
-  if (points.length < 2) {
+  sparkData.set(target,{points,format});
+  if (points.length<2) {
     target.innerHTML = '<span class="spark-empty">历史点位不足</span>';
     return;
   }
-  const values = points.map(row => row[1]);
   const {width,height,left,right,top,bottom} = sparkViewBox;
-  const {low,high,y} = priceScale(finite(prior) ? [...values,prior] : values,top,bottom);
+  const values = points.map(row=>row[1]);
+  const {low,high,y} = priceScale(values,top,bottom);
   const coords = values.map((value,i)=>[left+i*(right-left)/(values.length-1),y(value)]);
   const profile = coords.map(c=>c.map(x=>x.toFixed(2)).join(",")).join(" ");
-  const ticks = [high,(high+low)/2,low].map(value=>{
-    const pos = y(value).toFixed(2);
-    const factor = id === "credit-spark" ? 100 : 1;
-    const span = (high-low)*factor;
-    const size = span < .5 ? 2 : span < 4 ? 1 : 0;
-    const axisValue = decimal(value*factor,size)+(id==="breadth-spark" ? "%" : "");
-    return '<path d="M'+left+','+pos+'H'+right+'" stroke="var(--line)" fill="none" vector-effect="non-scaling-stroke"/>'
-      +'<text x="'+(right+5)+'" y="'+pos+'" dominant-baseline="middle" fill="var(--muted)" font-size="10">'+axisValue+'</text>';
-  }).join("");
-  const reference = '<path d="M'+left+','+y(finite(prior) ? prior : values[0])+'H'+right+'" stroke="var(--chart-guide)" '
-    +'stroke-dasharray="4 3" fill="none" vector-effect="non-scaling-stroke"/>';
+  const factor = id==="credit-spark" ? 100 : 1;
+  const span = (high-low)*factor;
+  const digits = span<.5 ? 2 : span<4 ? 1 : 0;
+  const scaleLabel = value => decimal(value*factor,digits)+(id==="breadth-spark" ? "%" : "");
+  const references = (sparkReferences[id] ?? []).filter(([value])=>value>=low && value<=high);
+  const chosen = [];
+  const axis = [...references.map(([value])=>[value,true]), ...[high,(high+low)/2,low].map(value=>[value,false])]
+    .flatMap(([value,reference])=>{
+      const pos = y(value);
+      if (chosen.some(other=>Math.abs(pos-other)<12)) return [];
+      chosen.push(pos);
+      return ['<span class="spark-axis-label'+(reference ? ' spark-axis-reference' : '')+'" style="left:'+((right+5)/width*100)+'%;top:'+pos/height*100+'%">'
+        +scaleLabel(value)+'</span>'];
+    }).join("");
+  const horizontal = (value,reference) => '<path d="M'+left+','+y(value).toFixed(2)+'H'+right+'" stroke="var(--'
+    +(reference ? 'chart-guide)" stroke-dasharray="4 3"' : 'line)"')+' fill="none" vector-effect="non-scaling-stroke"/>';
+  const ticks = [high,(high+low)/2,low].map(value=>horizontal(value,false)).join("");
+  const lines = references.map(([value])=>horizontal(value,true)).join("");
+  const legend = references.length ? '<span class="spark-references">'+references.map(([,label])=>'<span>'+label+'</span>').join("")+'</span>' : "";
   target.innerHTML = '<span class="spark-graph" style="--spark-color:'+color+'" aria-hidden="true"><svg viewBox="0 0 '+width+' '+height
-    +'" preserveAspectRatio="none">'+ticks+reference+'<polyline points="' + profile + '" stroke="' + color
-    + '" stroke-width="1.8" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/><line data-spark-guide y1="'+top
+    +'" preserveAspectRatio="none">'+ticks+lines+'<polyline points="'+profile+'" stroke="'+color
+    +'" stroke-width="1.8" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/><line data-spark-guide y1="'+top
     +'" y2="'+bottom+'" stroke="var(--chart-guide)" vector-effect="non-scaling-stroke" stroke-dasharray="3 2" visibility="hidden"/></svg>'
-    + '<span class="spark-dot" data-spark-dot style="'+sparkDotPosition(last(coords))+'"></span></span>'
-    + '<span class="spark-caption"><span>' + caption + '</span><span>' + shortDate(points[0][0]) + '–' + shortDate(last(points)[0]) + '</span></span>';
-  target.title = finite(prior) ? "虚线表示图示区间之前的上一读数" : "虚线表示图示区间的起始读数";
+    +axis+'<span class="spark-dot" data-spark-dot style="'+sparkDotPosition(last(coords))+'"></span></span>'
+    +'<span class="spark-caption"><span>'+caption+'</span><span>'+shortDate(points[0][0])+'–'+shortDate(last(points)[0])+'</span></span>'+legend;
+  target.title = references.map(([,label])=>label).join(" / ");
   sparkData.get(target).coords = coords;
 }
 

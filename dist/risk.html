@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>投资组合绩效与风险分析 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=grid-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=grid-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=grid-3">
+  <link rel="stylesheet" href="./assets/workspace.css?v=grid-3">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
@@ -18,12 +18,12 @@
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
   <script defer src="./assets/performance-model.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-performance.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-performance.js?v=grid-3"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=grid-3"></script>
   <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
   <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=grid-2"></script>
-  <script defer src="./assets/portfolio.js?v=grid-2"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=grid-3"></script>
+  <script defer src="./assets/portfolio.js?v=grid-3"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -72,6 +72,7 @@
         <div class="section-line"><h2 id="real-risk-title">实盘净值与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div></div>
         <p class="work-note" id="real-risk-status" role="status"></p>
         <dl class="risk-overview horizontal-metrics" id="real-risk-metrics"></dl>
+        <div class="real-drawdown" id="real-drawdown" hidden></div>
         <section class="real-risk-chart-panel" id="real-risk-series" hidden aria-label="实盘净值走势">
           <div class="chart" id="real-risk-chart" tabindex="0" aria-label="实盘净值指数，使用左右方向键查看记录" role="group"></div>
           <div class="chart-readout" id="real-risk-readout" aria-live="polite"></div>
@@ -171,7 +172,7 @@
         </section>
       </section>
       <section class="panel work-panel" aria-labelledby="risk-title">
-        <div class="section-line"><h2 id="risk-title">波动率与风险指标</h2><span id="risk-account"></span></div>
+        <div class="section-line"><h2 id="risk-title">其他历史风险指标</h2><span id="risk-account"></span></div>
             <div class="page-tools risk-controls">
               <div class="segments" role="group" aria-label="风险分析区间">
                 <button type="button" data-risk-range="month" aria-pressed="false">1 月</button>
@@ -184,20 +185,29 @@
             <div class="page-tools risk-controls">
               <label for="risk-free-rate">年化无风险率（<span id="risk-rate-currency"></span>，%）</label>
               <input id="risk-free-rate" type="number" min="-99.99" max="100" step="any" placeholder="未设置" aria-describedby="risk-rate-method">
+              <span class="work-note" id="risk-rate-method">USD 参考区间截止前的 <a href="https://fred.stlouisfed.org/series/DGS3MO" target="_blank" rel="noopener">FRED 3 个月期国债收益率</a>。可手动覆盖。</span>
             </div>
             <p class="work-note" id="risk-status" role="status"></p>
         <dl class="risk-metrics horizontal-metrics" id="risk-metrics" hidden></dl>
       </section>
       <div id="risk-data" class="layout-grid" hidden>
         <section class="panel work-panel grid-half" aria-labelledby="risk-contribution-title">
-          <div class="section-line"><h2 id="risk-contribution-title">持仓风险贡献</h2></div>
+          <div class="section-line"><h2 id="risk-contribution-title">持仓权重与波动风险贡献</h2></div>
           <p class="work-note" id="risk-contribution-note"></p>
-          <div class="work-table-wrap" id="risk-contribution-wrap"><table class="work-table" id="risk-contribution"></table></div>
+          <div id="risk-contribution-wrap">
+            <div id="risk-contribution-chart"></div>
+            <details class="work-method"><summary>完整风险贡献明细</summary>
+              <div class="work-table-wrap"><table class="work-table" id="risk-contribution"></table></div>
+            </details>
+          </div>
         </section>
         <section class="panel work-panel grid-half" aria-labelledby="risk-correlation-title">
           <div class="section-line"><h2 id="risk-correlation-title">持仓相关性矩阵</h2><select id="risk-correlation-frequency" aria-label="收益频率"><option value="day">日收益</option><option value="week">周收益</option></select></div>
           <p class="work-note" id="risk-correlation-note"></p>
-          <div class="work-table-wrap" id="risk-correlation-wrap"><table class="work-table risk-matrix" id="risk-correlation"></table></div>
+          <div id="risk-correlation-wrap">
+            <div class="correlation-legend"><span>−1 负相关</span><i aria-hidden="true"></i><span>0</span><i aria-hidden="true"></i><span>+1 正相关</span></div>
+            <div class="work-table-wrap"><table class="work-table risk-matrix" id="risk-correlation"></table></div>
+          </div>
         </section>
         <section class="panel work-panel grid-half" id="risk-rolling" aria-labelledby="risk-rolling-title">
           <div class="section-line"><h2 id="risk-rolling-title">滚动波动率</h2><select id="risk-rolling-metric" aria-label="滚动波动与回撤"><option value="volatility">年化波动率</option><option value="maximum">最大回撤</option></select></div>
@@ -229,7 +239,7 @@
       </div>
       <details class="panel work-panel work-method">
         <summary>风险指标与计算口径</summary>
-        <p id="risk-rate-method">年化无风险率按币种保存。留空时夏普和索提诺不出数值。</p>
+        <p>手动无风险率按币种保存。USD 留空时使用可用的国债参考利率，其他币种可手动填写。</p>
         <p>个股与行业归因分别使用独立刻度。回撤贡献以对应回撤区间的期初净值计算。</p>
         <dl class="risk-method" id="risk-method"></dl>
       </details>

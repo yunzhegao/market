@@ -22,10 +22,31 @@ const analysisLimits = Object.fromEntries(Object.entries(concentrationFields).ma
   const stored = readConcentrationLimits()[key];
   return [key,fnum(stored) && stored>=0 && stored<=100 ? stored : defaultLimit];
 }));
-const analysisAnnualRate = base => {
+let usdRiskReference = [];
+let usdRiskReferenceRequest = null;
+
+function analysisRateReference(base,date) {
+  if (base!=="USD" || !date) return null;
+  const row = usdRiskReference.findLast(([at])=>at<date);
+  return row && performanceDaysBetween(row[0],date)<=10 ? row : null;
+}
+
+function analysisAnnualRate(base,date) {
   const value = analysisRates[base];
-  return fnum(value) && value>-100 && value<=100 ? value/100 : null;
-};
+  if (fnum(value) && value>-100 && value<=100) return value/100;
+  const reference = analysisRateReference(base,date);
+  return reference ? reference[1]/100 : null;
+}
+
+function refreshRiskReference() {
+  if (!hasApi || portfolio.base!=="USD" || usdRiskReferenceRequest) return;
+  usdRiskReferenceRequest = requestMarket("risk-reference-rate",{},8000).then(({rates})=>{
+    usdRiskReference = (Array.isArray(rates?.rows) ? rates.rows : [])
+      .filter(row=>Array.isArray(row) && validNavDate(row[0]) && fnum(row[1]) && row[1]>-100 && row[1]<=100)
+      .sort((a,b)=>a[0].localeCompare(b[0]));
+    renderRiskAnalysis();
+  }).catch(()=>{ usdRiskReferenceRequest = null; });
+}
 
 function concentrationSnapshot(report,sectors) {
   const valued = report.values.some(row=>row.quantity>0 && !fnum(row.marketValue));
@@ -120,10 +141,10 @@ function cryptoTargetLoss(report,target,drop,assumptions={}) {
   return missing ? null : extraLoss;
 }
 
-function renderCryptoStress(before=simulationAnalysis?.before,after=simulationAnalysis?.after) {
+function renderCryptoStress(before=simulationAnalysis?.before,after=simulationAnalysis?.comparisonAfter) {
   const section = by("crypto-allocation-stress");
   if (!section || !before) return;
-  const report = simulationRequested && after ? after : before;
+  const report = (portfolioSimulationPage || simulationRequested) && after ? after : before;
   const limit = analysisDrawdownLimit()*100;
   const weight = +by("crypto-stress-weight").value, drop = +by("crypto-stress-drop").value;
   by("crypto-stress-weight-label").textContent = fmt(weight,1)+"%";
@@ -176,7 +197,7 @@ function jointStressDataset(current=riskView.report?.drawdown?.current) {
     const impact = stressResult(report,assumptions,portfolio.base);
     return {impact,return:impact/report.nav,shockedNav:report.nav+impact};
   };
-  const data = {scenarios:scenarios.map(row=>row.name),assumptions,before:evaluate(before),after:evaluate(after)};
+  const data = {scenarios:scenarios.map(row=>row.name),assumptions,before:evaluate(before),after:evaluate(simulationAnalysis.comparisonAfter ?? after)};
   const context = simulationRequested && after ? data.after : data.before;
   data.projectedDrawdown = context && fnum(current) && performanceScope()===null ? (1+current)*(1+context.return)-1 : null;
   return data;
@@ -308,7 +329,7 @@ function exportAnalysis(mode) {
   const now = Date.now(), base = portfolio.base, full = mode==="full";
   const account = performanceScope();
   const risk = analysisDataset(riskView.range,now,{recordedOnly:Boolean(analysisPreferences.recordedOnly)});
-  const rate = analysisAnnualRate(base);
+  const rate = analysisAnnualRate(base,risk.result.rows.at(-1)?.date);
   const riskMetrics = performanceRisk(risk.result.rows,risk.bench,risk.drawdown,rate);
   const {before,after,beforeConcentration,afterConcentration,stress,errors,funding} = simulationAnalysis ?? {};
   const comparison = simulationRiskDataset();
@@ -379,7 +400,7 @@ function exportAnalysis(mode) {
       stress:stress??[],jointStress:jointStressDataset(risk.drawdown?.current),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
     methods:{nav:"每日 06:00 新加坡时间估值，含出入金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
       benchmarks:"采用相同日期和计价币种，混合基准每期再平衡。",simulation:"参考当前市值权重，每期恢复目标权重，前后使用共同连续样本。",
-      riskFree:"年化常数按实际日数折算，使用当前显示币种。",risk:performanceRiskDefinitions},
+      riskFree:"同币种年化常数按实际日数折算。USD 可采用区间截止前最近的美国 3 个月期国债收益率，手动设置优先。",risk:performanceRiskDefinitions},
   });
 }
 
