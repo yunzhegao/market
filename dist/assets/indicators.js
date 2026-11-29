@@ -17,6 +17,11 @@ const indicatorDefinitions = {
   IWM: ["IWM · 罗素 2000 ETF", "跟踪罗素 2000 指数，用来观察美国小盘股。", "USD"],
   QQQ: ["QQQ · 纳斯达克 100 ETF", "跟踪纳斯达克 100 指数，覆盖纳斯达克上市的大型非金融公司。", "USD"],
   QQQM: ["QQQM · 纳斯达克 100 ETF", "Invesco 发行的 ETF，跟踪纳斯达克 100 指数。", "USD"],
+  DJI: [equityIndexNames.DJI,"反映 30 家美国大型公司的股价表现，按股价加权。","点"],
+  GSPC: [equityIndexNames.GSPC,"衡量美国大型上市公司的整体表现。","点"],
+  NDX: [equityIndexNames.NDX,"衡量纳斯达克上市的大型非金融公司表现。","点"],
+  IXIC: [equityIndexNames.IXIC,"衡量纳斯达克上市股票的整体表现。","点"],
+  RUT: [equityIndexNames.RUT,"衡量罗素 3000 指数中较小型公司的表现。","点"],
   HYG: ["HYG · 高收益公司债 ETF", "跟踪美元计价高收益公司债。基金价格同时受到利率和信用风险变化影响。", "USD"],
   JNK: ["JNK · 高收益债 ETF", "跟踪美元高收益公司债指数，可与 HYG 一起观察高收益债价格。", "USD"],
   KRE: ["KRE · 美国区域银行 ETF", "跟踪美国区域银行板块。可作为观察区域银行股票表现的参考。", "USD"],
@@ -89,7 +94,7 @@ function historicalRows(key, fetched) {
 
 function contextModel(key) {
   if (key === "DRAWDOWN") {
-    const latest = etfDrawdown();
+    const latest = focusDrawdown();
     if (!latest.date || !finite(latest.value)) return {rows: [], bars: [], value: NaN};
     const daily = monthRows(latest.rows).flatMap(row => {
       const high = rollingHigh(latest.rows, row[0]);
@@ -163,9 +168,9 @@ function modelTime(key, model) {
 function sourceLinks(key) {
   if (key==="DRAWDOWN") {
     const {symbol} = state;
-    return etfDrawdown().source==="nasdaq"
+    return focusDrawdown().source==="nasdaq"
       ? [["Nasdaq · "+symbol+" 历史行情","https://www.nasdaq.com/market-activity/etf/"+symbol.toLowerCase()+"/historical"]]
-      : [["Yahoo Finance · "+symbol+" 历史行情","https://finance.yahoo.com/quote/"+symbol+"/history/"]];
+      : [["Yahoo Finance · "+symbol+" 历史行情","https://finance.yahoo.com/quote/"+encodeURIComponent(yahooSymbols[symbol]||symbol)+"/history/"]];
   }
   if (isBreadthAverage(key)) return [
     ["DeanFi · 历史数据", "https://github.com/DeanFinancials/deanfi-data/blob/main/advance-decline/ma_percentage_historical.json"],
@@ -196,8 +201,8 @@ function renderDetailStats(key, model) {
   if (finite(before)) stats.push([isBreadthAverage(key) ? "5 个交易日前" : observationKeys.has(key) ? "上一读数" : "前一收盘", detailValue(key, before)]);
   if (isBreadthAverage(key) && finite(model.time)) stats.push(["来源更新时间", easternTimestamp(model.time)]);
   if (key === "DRAWDOWN" && model.high) {
-    stats.push(["52 周收盘高点", "$" + decimal(model.high[1]) + " · " + model.high[0]]);
-    stats.push(["用于计算的价格", "$" + decimal(model.price)]);
+    stats.push(["52 周收盘高点", focusLevel(state.symbol,model.high[1])+" · "+model.high[0]]);
+    stats.push(["用于计算的价格", focusLevel(state.symbol,model.price)]);
   }
   const vol = state.context.VIXTERM;
   if (key === "VIXTERM" && finite(vol?.vix) && finite(vol?.vix3m)) {
@@ -286,13 +291,14 @@ function renderDetail() {
   const base = range === "day" && !observed ? model.before : null;
   const dailyLabel = observationKeys.has(key) ? "观测日" : generic ? "交易所当地交易日" : "美东交易日";
   detailView.plot = drawPlot(detailChart, active, {candle: detailView.mode === "candle", base, dailyLabel, sessions,
-    dayOffset: sessionOffset(key), history: range === "day" || sessions ? active : dailyRows, axisWidth: unit === "比率" ? 49 : 45,
+    dayOffset: sessionOffset(key), history: range === "day" || sessions ? active : dailyRows, axisWidth: isEquityIndex(key) ? 65 : unit === "比率" ? 49 : 45,
     overlays: adjusted && !intraday ? trendOverlays(reading, active, detailView.mode === "candle") : [],
     axisFormat: value => decimal(unit === "bp" ? value * 100 : value, unit === "比率" ? 4 : unit === "bp" || unit === "分" ? 0 : 2)});
   const format = unit === "比率" ? "RSP / SPY 价格比" : key === "GOLD" ? "USD／金衡盎司" : key === "WTI" ? "USD／桶" : unit;
   const period = key === "DRAWDOWN" ? "日线回撤 · 当前点随 "+state.symbol+" 更新"
     : key === "VIXTERM" ? "同日收盘" : range === "day" ? "美东分时" + (finite(model.interval) ? " · " + model.interval + " 分钟" : "")
-    : sessions ? "最近 5 个交易日 · 5 分钟" : observed ? "日度观测" : adjusted ? "分红和拆股复权 · 日线 SMA" : "未复权日线";
+    : sessions ? "最近 5 个交易日 · 5 分钟" : observed ? "日度观测" : isEquityIndex(key) ? (adjusted ? "指数日线 · SMA" : "指数日线")
+    : adjusted ? "分红和拆股复权 · 日线 SMA" : "未复权日线";
   htmlText("indicator-legend", period + " · " + format + (finite(base) ? " · 颜色对比前收，虚线为前收" : " · 颜色对比前一观测值"));
   htmlText("indicator-empty", detailView.loading || loadingFiveDays ? "正在请求图表数据…"
     : sessions ? "5 日分时暂不可用。" : "这个区间暂无可用数据。");
@@ -451,7 +457,7 @@ function showTip(trigger, event, observation) {
       + (finite(latest.move) ? " · " + moveLabel(key, latest.move) : "");
     value.className = direction(latest.move);
     stamp.textContent = " · " + modelTime(key, latest);
-    if (key === "DRAWDOWN" && latest.high) desc.textContent = "52 周收盘高点 $" + decimal(latest.high[1]) + "（" + latest.high[0] + "）。" + description;
+    if (key === "DRAWDOWN" && latest.high) desc.textContent = "52 周收盘高点 "+focusLevel(state.symbol,latest.high[1])+"（" + latest.high[0] + "）。" + description;
   }
   const name = document.createElement("b");
   name.textContent = title;
@@ -470,6 +476,17 @@ function sparkPoint(trigger, index, event) {
   sparkIndex = index;
   moveSparkDot(trigger,index);
 }
+
+function openFocusChartDetail(event) {
+  if (!focusChart.plot || focusChart.plot.candle) return;
+  if (event.type==="keydown") {
+    if (event.key!=="Enter" || event.repeat) return;
+    event.preventDefault();
+  }
+  openDetail(state.symbol);
+}
+chart.addEventListener("click",openFocusChartDetail);
+chart.addEventListener("keydown",openFocusChartDetail);
 
 const marketGrid = document.querySelector(".market-grid");
 marketGrid.addEventListener("pointerover", event => {

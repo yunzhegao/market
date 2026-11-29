@@ -423,3 +423,7 @@ dialog::backdrop {background:#15213265}
 
 .quote-card .chart-bottom {flex-wrap:wrap}
 .quote-actions {display:flex;align-items:center;gap:.7rem;margin-inline-start:auto}
+
+.quote-unit {margin-inline-start:.3rem;color:var(--muted);font-size:.42em;font-weight:550}
+.signal-bench .cross-rows {grid-template-columns:minmax(0,1fr)}
+.signal-bench .cross-name {white-space:normal;text-align:left}

@@ -3,18 +3,19 @@
 const byId = id => document.getElementById(id);
 const finite = Number.isFinite;
 const snapshot = window.MARKET_LIVE_SNAPSHOT;
-const focusEtfs = {SPYM:"NYSE Arca", SPY:"NYSE Arca", VOO:"NYSE Arca", QQQ:"Nasdaq", QQQM:"Nasdaq"};
+const equityIndexNames = {DJI:"道琼斯工业平均指数",GSPC:"标准普尔500指数",NDX:"纳斯达克100指数",IXIC:"纳斯达克综合指数",RUT:"罗素2000指数"};
+const focusSymbols = {SPYM:"NYSE Arca",SPY:"NYSE Arca",VOO:"NYSE Arca",QQQ:"Nasdaq",QQQM:"Nasdaq",DJI:equityIndexNames.DJI};
 const focusStorageKey = "market-framework-etf";
-function savedFocusEtf() {
+function savedFocusSymbol() {
   try {
     const saved = localStorage.getItem(focusStorageKey);
-    if (Object.hasOwn(focusEtfs,saved)) return saved;
+    if (Object.hasOwn(focusSymbols,saved)) return saved;
   } catch {
-    // The current visit can still switch ETFs.
+    // The current visit can still switch symbols.
   }
   return "SPYM";
 }
-const state = {data: window.MARKET_DATA, symbol:savedFocusEtf(), range: "day", mode: "line",
+const state = {data: window.MARKET_DATA, symbol:savedFocusSymbol(), range: "day", mode: "line",
   live: snapshot?.quotes || {}, observations: snapshot?.observations || {}, context: window.MARKET_CONTEXT_SNAPSHOT || {}, checkedAt: null, sourceChecks: {}};
 const sourceUrls = {
   investing: "https://www.investing.com/etfs/spdr-russell-1000-historical-data",
@@ -25,7 +26,10 @@ const sourceUrls = {
   edge: "https://edgeconsultancykw.com/us-market-wrap-20-november-2026/",
   treasury: "https://home.treasury.gov/resource-center/data-chart-center/interest-rates",
 };
-const yahooSymbols = {DXY: "DX-Y.NYB", GOLD: "GC=F", WTI: "CL=F", VIX: "^VIX"};
+const yahooSymbols = {
+  DXY:"DX-Y.NYB",GOLD:"GC=F",WTI:"CL=F",VIX:"^VIX",
+  ...Object.fromEntries(Object.keys(equityIndexNames).map(key=>[key,"^"+key])),
+};
 const required = ["SPYM", "VIX", "FEAR", "RSP", "SPY", "IWM", "OAS", "HYG", "JNK", "KRE", "DGS10", "DXY", "GOLD", "WTI"];
 const headerTime = timeZone => new Intl.DateTimeFormat("zh-CN", {
   timeZone, month: "2-digit", day: "2-digit",
@@ -45,11 +49,12 @@ const eastCalendar = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", timeZoneName: "short",
 });
 const scopes = {
-  indices: ["VIX", "SPY", "RSP", "IWM", "QQQ"],
+  indices: ["VIX","SPY","RSP","IWM","QQQ",...Object.keys(equityIndexNames)],
   cross: ["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], observations: ["OAS", "IGOAS", "DGS10", "FEAR"],
 };
 
 const indicatorNames = {
+  ...equityIndexNames,
   SPYM: "SPYM", VOO:"VOO", QQQM:"QQQM", VIX: "VIX 波动率", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "美元指数", GOLD: "黄金期货", WTI: "WTI 原油",
   OAS: "信用利差", DGS10: "十年期美债收益率", FEAR: "恐贪指数",
@@ -58,7 +63,7 @@ const indicatorNames = {
 const sourceGroups = [
   ["FRED", ["OAS", "IGOAS", "DGS10"]],
   ["CNN", ["FEAR"]],
-  ["市场报价", [...new Set([...Object.keys(focusEtfs),...scopes.indices,...scopes.cross])]],
+  ["市场报价", [...new Set([...Object.keys(focusSymbols),...scopes.indices,...scopes.cross])]],
   ["DeanFi", ["BREADTH50", "BREADTH200"]], ["Cboe", ["VIXTERM"]], ["SPYM 日线", ["DRAWDOWN"]],
 ];
 
@@ -69,12 +74,12 @@ function failuresLabel() {
   }).join("；");
 }
 
-const etfDailyHistory = new Map();
-const etfHistoryRequests = new Map();
-const etfQuoteRequests = new Map();
+const focusDailyHistory = new Map();
+const focusHistoryRequests = new Map();
+const focusQuoteRequests = new Map();
 const historical = key => {
   const saved = state.data?.series?.[key] || {rows: []};
-  const recent = etfDailyHistory.get(key);
+  const recent = focusDailyHistory.get(key);
   const savedDate = last(saved.rows)?.[0] ?? "";
   const recentDate = last(recent?.rows ?? [])?.[0] ?? "";
   return recentDate>savedDate || (recentDate===savedDate && recent?.rows.length>=saved.rows.length) ? recent : saved;
@@ -101,6 +106,8 @@ const decimal = (value, digits = 2) => finite(value) ? value.toLocaleString("en-
 const signed = (value, digits = 2, unit = "") => finite(value) ? (value > 0 ? "+" : value < 0 ? "−" : "") + decimal(Math.abs(value), digits) + unit : "—";
 const percentage = value => signed(value, 2, "%");
 const percentPoints = n => signed(n, 2, " 个百分点");
+const isEquityIndex = key => Object.hasOwn(equityIndexNames,key);
+const focusLevel = (key,value) => finite(value) ? (isEquityIndex(key) ? decimal(value)+" 点" : "$"+decimal(value)) : "—";
 const shortDate = value => value ? value.slice(5).replace("-", "/") : "—";
 const previous = rows => rows.at(-2)?.[1];
 const change = data => finite(data.change) ? data.change : pct(close(data.rows), previous(data.rows));
@@ -218,13 +225,12 @@ function renderQuote() {
   const detail = byId("quote-detail");
   detail.dataset.indicator = symbol;
   detail.setAttribute("aria-label","查看详情 · "+symbol);
-  htmlText("quote-exchange",focusEtfs[symbol]);
+  htmlText("quote-exchange",focusSymbols[symbol]);
   for (const button of document.querySelectorAll("[data-quote-symbol]")) {
     button.setAttribute("aria-pressed",String(button.dataset.quoteSymbol===symbol));
   }
   htmlText("history-title",symbol+" 行情明细");
   htmlText("spym-link",symbol+" 行情来源");
-  byId("price-chart").setAttribute("aria-label",symbol+" 价格图，使用左右方向键查看各交易日");
   const data = historical(symbol);
   const {rows} = data;
   const point = last(rows);
@@ -232,10 +238,13 @@ function renderQuote() {
   const latest = quote?.price ?? point?.[1];
   const before = quote ? previousClose(symbol, quote) : previous(rows);
   const correspondingClose = !quote || quote.date===point?.[0] ? point : null;
-  byId("spym-price").innerHTML = finite(latest) ? '<span class="currency">$</span>' + decimal(latest) : "—";
+  const index = isEquityIndex(symbol);
+  byId("spym-price").innerHTML = !finite(latest) ? "—" : index
+    ? decimal(latest)+'<span class="quote-unit">点</span>'
+    : '<span class="currency">$</span>'+decimal(latest);
   const daily = marketChange(symbol);
   const delta = latest - before;
-  highlight("spym-move", finite(daily) ? percentage(daily) + (finite(delta) ? "（" + signed(delta, 2) + "）" : "") : "—", daily);
+  highlight("spym-move", finite(daily) ? percentage(daily) + (finite(delta) ? "（" + signed(delta,2,index ? " 点" : "") + "）" : "") : "—", daily);
   const stage = quote ? regularQuoteLabel(quote) : "";
   htmlText("spym-date", quote ? easternTimestamp(quote.time) + " · " + stage
     : point ? point[0] + " 美东正式收盘" : "暂无报价");
@@ -257,7 +266,7 @@ function rollingHigh(rows, date) {
   return rows.reduce((high, row) => row[0] >= cutoff && row[0] <= date && (!high || row[1] >= high[1]) ? row : high, null);
 }
 
-function etfDrawdown() {
+function focusDrawdown() {
   const {symbol} = state;
   const candidates = [historical(symbol),state.data?.series?.[symbol],
     symbol==="SPYM" ? state.context.DRAWDOWN : null].filter(data=>data?.rows.length);
@@ -278,7 +287,7 @@ function etfDrawdown() {
 }
 
 function renderContext() {
-  const {value} = etfDrawdown();
+  const {value} = focusDrawdown();
   highlight("spym-drawdown", percentage(value), value);
   for (const size of [50, 200]) {
     const data = state.context["BREADTH" + size];
@@ -393,8 +402,8 @@ async function refreshFiveDayChart(symbol=state.symbol) {
   if (state.symbol===symbol && state.range==="5") renderChart();
 }
 
-function fetchEtfQuote(symbol) {
-  if (etfQuoteRequests.has(symbol)) return etfQuoteRequests.get(symbol);
+function fetchFocusQuote(symbol) {
+  if (focusQuoteRequests.has(symbol)) return focusQuoteRequests.get(symbol);
   const query = new URLSearchParams({scope:"spym",key:symbol});
   const request = fetch(api+"/api/market?"+query,{cache:"no-store",signal:AbortSignal.timeout(20000)})
     .then(async response=>{
@@ -403,14 +412,14 @@ function fetchEtfQuote(symbol) {
       return recordCheck(symbol,payload.quotes?.[symbol],null,payload.checkedAt ?? new Date().toISOString());
     })
     .catch(()=>"failed")
-    .finally(()=>etfQuoteRequests.delete(symbol));
-  etfQuoteRequests.set(symbol,request);
+    .finally(()=>focusQuoteRequests.delete(symbol));
+  focusQuoteRequests.set(symbol,request);
   return request;
 }
 
-function fetchEtfHistory(symbol,force) {
+function fetchFocusHistory(symbol,force) {
   const date = eastDay.format(Date.now());
-  const previous = etfHistoryRequests.get(symbol);
+  const previous = focusHistoryRequests.get(symbol);
   if (previous?.pending) return previous.pending;
   if (!force && previous?.date===date) return null;
   const query = new URLSearchParams({scope:"detail",key:symbol});
@@ -421,8 +430,8 @@ function fetchEtfHistory(symbol,force) {
       const {key,detail} = await response.json();
       if (key!==symbol) return null;
       if (validDailyRows(detail?.history?.rows,true) && detail.history.rows.length) {
-        const existing = etfDailyHistory.get(symbol);
-        if (!existing || last(detail.history.rows)[0]>=last(existing.rows)[0]) etfDailyHistory.set(symbol,detail.history);
+        const existing = focusDailyHistory.get(symbol);
+        if (!existing || last(detail.history.rows)[0]>=last(existing.rows)[0]) focusDailyHistory.set(symbol,detail.history);
         request.date = date;
       }
       return acceptQuote(detail?.quote) ? recordCheck(symbol,detail.quote,null,new Date().toISOString()) : null;
@@ -431,14 +440,14 @@ function fetchEtfHistory(symbol,force) {
     .finally(()=>{
       request.pending = null;
     });
-  etfHistoryRequests.set(symbol,request);
+  focusHistoryRequests.set(symbol,request);
   return request.pending;
 }
 
-async function refreshFocusEtf(symbol, force=false) {
-  const history = fetchEtfHistory(symbol,force);
+async function refreshFocusSymbol(symbol, force=false) {
+  const history = fetchFocusHistory(symbol,force);
   const repaint = () => { if (symbol===state.symbol) render(); };
-  const quote = (history ?? Promise.resolve(null)).then(status=>status==="ok" ? status : fetchEtfQuote(symbol))
+  const quote = (history ?? Promise.resolve(null)).then(status=>status==="ok" ? status : fetchFocusQuote(symbol))
     .then(status=>{
       state.sourceChecks[symbol] = status;
       repaint();
@@ -470,7 +479,7 @@ function drawPlot(target,rows,options = {}) {
 }
 
 function showFocusPoint() {
-  plotPoint(focusChart, byId("chart-readout"), n => "$" + decimal(n));
+  plotPoint(focusChart,byId("chart-readout"),value=>focusLevel(state.symbol,value));
 }
 
 function renderChart() {
@@ -493,7 +502,8 @@ function renderChart() {
   const base = intraday && quote ? previousClose(symbol, quote) : null;
   const daily = !intraday && !sessions;
   byId("spym-trend-switches").hidden = !daily || !adjusted;
-  const price = value => finite(value) ? "$" + decimal(value) : "—";
+  const index = isEquityIndex(symbol);
+  const price = value => focusLevel(symbol,value);
   renderTrendValues(byId("spym-trend-values"), trend, mainTrendWindows, price);
   if (byId("history").open) renderTrendValues(byId("history-trend-values"), trend, trendWindows, price);
   const trendDate = !trend.closedOn ? "等待复权日线" : trend.time
@@ -504,16 +514,20 @@ function renderChart() {
   htmlText("history-trend-note", trendDate + "。按完整交易日计算 SMA。乖离率为同口径价格 ÷ 均线 − 1。");
   htmlText("chart-unit", intraday ? "美东时间 · " + (finite(base) ? "颜色对比前收，虚线为前收" : "颜色对比前一观测值")
     : sessions ? "美东时间 · 最近 5 个交易日 · 5 分钟"
-    : adjusted ? "USD · 分红和拆股复权 · 日线 SMA"
-    : "USD · 未复权日线快照" + (active.length ? " · " + active[0][0] + " – " + active.at(-1)[0] : ""));
-  const awaiting = Boolean(etfHistoryRequests.get(symbol)?.pending || etfQuoteRequests.has(symbol));
+    : adjusted ? (index ? "指数点位 · 日线 SMA" : "USD · 分红和拆股复权 · 日线 SMA")
+    : (index ? "指数点位 · 日线快照" : "USD · 未复权日线快照") + (active.length ? " · " + active[0][0] + " – " + active.at(-1)[0] : ""));
+  const awaiting = Boolean(focusHistoryRequests.get(symbol)?.pending || focusQuoteRequests.has(symbol));
   htmlText("chart-empty", sessions ? (loading ? "正在读取 5 日分时…" : "5 日分时暂不可用。")
     : intraday ? awaiting ? "正在获取 "+symbol+" 分时行情…" : "分时数据暂不可用，可查看日线。" : "此区间暂无行情。");
-  focusChart.plot = drawPlot(byId("price-chart"), active, {
-    candle: state.mode === "candle", base, sessions,
+  const target = byId("price-chart");
+  focusChart.plot = drawPlot(target, active, {
+    candle: state.mode === "candle", base, sessions, axisWidth:index ? 62 : undefined,
     history: daily ? rows : active,
     overlays: daily && adjusted ? trendOverlays(trend, active, state.mode === "candle") : [],
   });
+  const opensDetail = focusChart.plot && !focusChart.plot.candle;
+  target.setAttribute("aria-label",symbol+" 价格图，左右方向键查看点位"+(opensDetail ? "，按 Enter 键打开详情" : ""));
+  target.setAttribute("aria-haspopup",opensDetail ? "dialog" : "false");
   byId("chart-empty").hidden = Boolean(focusChart.plot);
   showFocusPoint();
   renderTable(active);
@@ -697,7 +711,7 @@ function renderSignals() {
   metricList("credit-rows", ["HYG", "JNK", "KRE"], last(credit.rows)?.[0], true);
 
   renderMarketRows("cross-rows", [["DGS10", "10年美债", "%"], ["DXY", "美元指数", ""], ["GOLD", "黄金期货", ""], ["WTI", "WTI原油", ""]]);
-  renderMarketRows("bench-rows", [["SPY", "标普 500", ""], ["QQQ", "纳指 100", ""], ["IWM", "罗素 2000", ""]]);
+  renderMarketRows("bench-rows",Object.entries(equityIndexNames).map(([key,name])=>[key,name," 点"]));
 }
 
 function withQuote(rows, quote) {
@@ -751,7 +765,7 @@ let renderedSnapshot;
 function render() {
   if (state.data !== renderedSnapshot) {
     renderedSnapshot = state.data;
-    for (const symbol of Object.keys(focusEtfs)) {
+    for (const symbol of Object.keys(focusSymbols)) {
       setTrendHistory(symbol,renderedSnapshot?.trend?.[symbol]);
       const cached = renderedSnapshot?.etfCharts?.[symbol];
       if (!state.live[symbol] || cached?.quote?.time>state.live[symbol].time) {
@@ -858,7 +872,7 @@ async function refresh(forceContext = false) {
       Object.assign(state.sourceChecks, checks);
       render();
     });
-    requests.push(refreshContext(forceContext),refreshFocusEtf(state.symbol,forceContext));
+    requests.push(refreshContext(forceContext),refreshFocusSymbol(state.symbol,forceContext));
     await Promise.all(requests);
     document.dispatchEvent(new Event("market-refreshed"));
   } finally {
@@ -869,7 +883,7 @@ async function refresh(forceContext = false) {
 for (const button of document.querySelectorAll("[data-quote-symbol]")) {
   button.addEventListener("click",()=>{
     const symbol = button.dataset.quoteSymbol;
-    if (symbol===state.symbol || !Object.hasOwn(focusEtfs,symbol)) return;
+    if (symbol===state.symbol || !Object.hasOwn(focusSymbols,symbol)) return;
     state.symbol = symbol;
     focusChart.selected = null;
     try {
@@ -878,7 +892,7 @@ for (const button of document.querySelectorAll("[data-quote-symbol]")) {
       // Switching still works for the current visit.
     }
     render();
-    if (canFetchMarket) refreshFocusEtf(symbol);
+    if (canFetchMarket) refreshFocusSymbol(symbol);
   });
 }
 

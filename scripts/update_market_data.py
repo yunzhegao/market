@@ -16,8 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "dist" / "assets" / "market-data.json"
 ET = ZoneInfo("America/New_York")
 FOCUS_ETFS = ("SPYM", "SPY", "VOO", "QQQ", "QQQM")
+EQUITY_INDICES = {key: "^" + key for key in ("DJI", "GSPC", "NDX", "IXIC", "RUT")}
+FOCUS_SYMBOLS = (*FOCUS_ETFS, "DJI")
+EXTENDED_DAILY = {*FOCUS_SYMBOLS, *EQUITY_INDICES}
 TICKERS = {
-    **{symbol: symbol for symbol in FOCUS_ETFS}, "RSP": "RSP", "IWM": "IWM",
+    **{symbol: symbol for symbol in FOCUS_ETFS}, **EQUITY_INDICES, "RSP": "RSP", "IWM": "IWM",
     "HYG": "HYG", "JNK": "JNK", "KRE": "KRE", "VIX": "^VIX",
     "DXY": "DX-Y.NYB", "GOLD": "GC=F", "WTI": "CL=F",
 }
@@ -113,7 +116,7 @@ def intraday_reading(chart, span):
     price = number(meta.get("regularMarketPrice"))
     if price is None or price <= 0:
         return None
-    stamp = when * 1000
+    stamp = min(when, end) * 1000 if end and meta.get("instrumentType") == "INDEX" else when * 1000
     if stamp >= bars[-1][0]:
         if stamp == bars[-1][0]:
             bars[-1][1] = price
@@ -141,7 +144,7 @@ def intraday_snapshot(symbol, span):
 
 
 def yahoo_once(key, now, endpoint):
-    result = yahoo_chart(key, endpoint, interval="1d", range="2y" if key in FOCUS_ETFS else "3mo")
+    result = yahoo_chart(key, endpoint, interval="1d", range="2y" if key in EXTENDED_DAILY else "3mo")
     metadata = result["meta"]
     zone = ZoneInfo(metadata["exchangeTimezoneName"])
     bars = result["indicators"]["quote"][0]
@@ -166,7 +169,7 @@ def trend_snapshot(symbol, now):
                        "period2": end, "includePrePost": "false"})
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
         try:
-            url = f"https://{host}/v8/finance/chart/{quote(symbol, safe='')}?{query}"
+            url = f"https://{host}/v8/finance/chart/{quote(TICKERS[symbol], safe='')}?{query}"
             chart = json.loads(request(url))["chart"]["result"][0]
             metadata = chart["meta"]
             zone = ZoneInfo(metadata["exchangeTimezoneName"])
@@ -175,7 +178,7 @@ def trend_snapshot(symbol, now):
             regular_end = metadata.get("currentTradingPeriod", {}).get("regular", {}).get("end", 0)
             closed = regular_end <= end and datetime.fromtimestamp(regular_end, zone).date() == today
             raw = chart["indicators"]["quote"][0]
-            adjusted = chart["indicators"]["adjclose"][0]["adjclose"]
+            adjusted = raw["close"] if metadata.get("instrumentType") == "INDEX" else chart["indicators"]["adjclose"][0]["adjclose"]
             samples = {}
             for i, stamp in enumerate(chart["timestamp"]):
                 day = datetime.fromtimestamp(stamp, zone).date()
@@ -356,14 +359,14 @@ def main():
     args = parser.parse_args()
     now = datetime.now(ET).replace(microsecond=0)
     data = json.loads(DATA.read_text(encoding="utf-8"))
-    for key in ("IGOAS", *FOCUS_ETFS):
+    for key in dict.fromkeys(("IGOAS", *FOCUS_SYMBOLS, *EQUITY_INDICES)):
         data["series"].setdefault(key, {"rows": []})
     errors = []
     with ThreadPoolExecutor(max_workers=8) as pool:
         pending = {pool.submit(pull, key, now): key for key in data["series"]}
-        trends = {symbol: pool.submit(trend_snapshot, symbol, now) for symbol in FOCUS_ETFS}
+        trends = {symbol: pool.submit(trend_snapshot, symbol, now) for symbol in FOCUS_SYMBOLS}
         charts = {(symbol, span): pool.submit(intraday_snapshot, symbol, span)
-                  for symbol in FOCUS_ETFS for span in ("1d", "5d")}
+                  for symbol in FOCUS_SYMBOLS for span in ("1d", "5d")}
         breadth = pool.submit(breadth_snapshot, now)
         for future in as_completed(pending):
             key = pending[future]
@@ -372,7 +375,7 @@ def main():
             except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
                 print(f"{key}: {type(exc).__name__}: {exc}")
                 results = None
-            data["series"][key] = merge(data["series"][key], results, now, 310 if key in FOCUS_ETFS else 90)
+            data["series"][key] = merge(data["series"][key], results, now, 310 if key in EXTENDED_DAILY else 90)
             status = data["series"][key]["status"]
             if status == "retained":
                 errors.append(key)

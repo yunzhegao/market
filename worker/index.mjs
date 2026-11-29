@@ -20,9 +20,12 @@ async function cachedCrypto(key, load) {
   }
 }
 
-const focusEtfs = new Set(["SPYM","SPY","VOO","QQQ","QQQM"]);
+const equityIndices = {DJI:"^DJI",GSPC:"^GSPC",NDX:"^NDX",IXIC:"^IXIC",RUT:"^RUT"};
+const focusEtfs = ["SPYM","SPY","VOO","QQQ","QQQM"];
+const focusSymbols = new Set([...focusEtfs,"DJI"]);
 const stocks = new Set([...focusEtfs,"RSP","IWM","HYG","JNK","KRE"]);
 const market = {
+  ...equityIndices,
   SPYM: "SPYM", VIX: "^VIX", SPY: "SPY", VOO: "VOO", RSP: "RSP", IWM: "IWM", QQQ: "QQQ", QQQM: "QQQM",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "DX-Y.NYB", GOLD: "GC=F", WTI: "CL=F",
 };
@@ -75,26 +78,31 @@ function yahooReading(result, key, interval, detailed) {
   const meta = result.meta;
   if (!meta) throw new Error("missing chart metadata");
   const rows = yahooRows(result);
-  const shares = stocks.has(key);
+  const index = Object.hasOwn(equityIndices,key);
+  const regularSessionOnly = stocks.has(key) || index;
   const stamp = meta.regularMarketTime * 1000;
   const regular = regularPeriod(meta, stamp);
   const regularDay = finite(stamp) ? dayOf(stamp) : null;
-  const selected = shares && regularDay ? rows.filter(row => dayOf(row[0]) === regularDay) : rows;
-  const sample = last(selected);
-  const time = finite(stamp) && (!sample || stamp >= sample[0]) ? stamp : sample?.[0];
-  const value = time === stamp && finite(meta.regularMarketPrice) ? meta.regularMarketPrice : sample?.[1];
-  if (!finite(value) || !finite(time)) throw new Error("quote unavailable");
+  const selected = regularSessionOnly && regularDay ? rows.filter(row => dayOf(row[0]) === regularDay) : rows;
   const sameSession = finite(regular?.start) && regularDay === dayOf(regular.start * 1000);
   const sessionStart = sameSession ? regular.start * 1000 : selected[0]?.[0];
   const sessionEnd = sameSession ? regular.end * 1000 : null;
-  const bars = shares && sameSession
+  const bars = regularSessionOnly && sameSession
     ? selected.filter(row => row[0] >= sessionStart && row[0] <= sessionEnd)
     : selected;
+  // An index's final value can be published after the regular session has ended.
+  const quoteStamp = index && finite(sessionEnd) ? Math.min(stamp,sessionEnd) : stamp;
+  const sample = last(bars);
+  const useMeta = finite(quoteStamp) && (!sample || quoteStamp>=sample[0]) && finite(meta.regularMarketPrice);
+  const time = useMeta ? quoteStamp : sample?.[0];
+  const value = useMeta ? meta.regularMarketPrice : sample?.[1];
+  if (!finite(value) || !finite(time)) throw new Error("quote unavailable");
   const fromMeta = finite(meta.regularMarketPrice) ? changeBase(meta, meta.regularMarketPrice) : null;
   return {
     price: value, time, date: dayOf(time), source: "yahoo", previous: fromMeta,
     open: bars[0]?.[2] ?? null, high: meta.regularMarketDayHigh ?? null, low: meta.regularMarketDayLow ?? null,
-    ...(detailed || key === "SPYM" ? {bars, sessionStart, sessionEnd, interval, volume: meta.regularMarketVolume ?? null} : {}),
+    ...(detailed || key==="SPYM" ? {bars,sessionStart,sessionEnd,interval,volume:meta.regularMarketVolume ?? null}
+      : index ? {sessionStart,sessionEnd} : {}),
   };
 }
 
@@ -115,7 +123,7 @@ async function yahooSymbolChart(symbol, hostname, interval, range, includePrePos
 const yahooHosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
 
 async function fromYahoo(key, hostname, detailed) {
-  const interval = key==="SPYM" || (detailed && focusEtfs.has(key)) ? 1 : 5;
+  const interval = key==="SPYM" || (detailed && focusSymbols.has(key)) ? 1 : 5;
   const result = await yahooChart(key, hostname, interval + "m", "1d");
   return yahooReading(result, key, interval, detailed);
 }
@@ -190,7 +198,7 @@ function dailyRows(chart, key, latest) {
 async function getHistory(key, latest) {
   for (const host of yahooHosts) {
     try {
-      const extended = focusEtfs.has(key);
+      const extended = focusSymbols.has(key) || Object.hasOwn(equityIndices,key);
       const result = await yahooChart(key, host, "1d", extended ? "2y" : "3mo");
       const full = dailyRows(result, key, latest);
       const rows = extended ? full.slice(-310) : full;
@@ -227,7 +235,7 @@ async function fromNasdaq(key) {
 }
 
 async function getQuote(key, detailed = false) {
-  const wantBars = key==="SPYM" || (detailed && focusEtfs.has(key));
+  const wantBars = key==="SPYM" || (detailed && focusSymbols.has(key));
   let reading = null;
   for (const host of yahooHosts) {
     try {
@@ -428,9 +436,10 @@ async function adjustedHistory(symbol) {
       const session = chart.meta.currentTradingPeriod?.regular;
       const settled = session?.end > 0 && session.end * 1000 <= now && clock.format(session.end * 1000) === today;
       const raw = chart.indicators?.quote?.[0];
+      const index = chart.meta.instrumentType==="INDEX";
       const adjusted = chart.indicators?.adjclose?.[0]?.adjclose;
       const samples = (chart.timestamp ?? []).flatMap((time, i) => {
-        const close = raw?.close?.[i], adj = adjusted?.[i];
+        const close = raw?.close?.[i], adj = index ? close : adjusted?.[i];
         if (!finite(time) || !finite(close) || !(close > 0) || !finite(adj) || !(adj > 0)) return [];
         const date = clock.format(time * 1000);
         return date <= today ? [[date, adj / close, close, raw.open?.[i], raw.high?.[i], raw.low?.[i]]] : [];
@@ -1126,9 +1135,9 @@ export default {
     let quotes = {}, observations = {};
     if (scope === "spym") {
       const key = url.searchParams.get("key") ?? "SPYM";
-      if (!focusEtfs.has(key)) return Response.json({error:"indicator"},{status:400,headers});
+      if (!focusSymbols.has(key)) return Response.json({error:"indicator"},{status:400,headers});
       quotes = await gather([key],symbol=>getQuote(symbol,true));
-    } else if (scope === "indices") quotes = await gather(["VIX", "SPY", "RSP", "IWM", "QQQ"], getQuote);
+    } else if (scope === "indices") quotes = await gather(["VIX","SPY","RSP","IWM","QQQ",...Object.keys(equityIndices)],getQuote);
     else if (scope === "cross") quotes = await gather(["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], getQuote);
     else if (scope === "observations") observations = await gather(["OAS", "IGOAS", "DGS10", "FEAR"], key => key === "FEAR" ? getFear() : getFred(key));
     else return Response.json({error: "scope"}, {status: 400, headers});
