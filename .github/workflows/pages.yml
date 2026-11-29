@@ -35,8 +35,8 @@ jobs:
             dist/assets/etf-holdings.json
             dist/assets/etf-sectors.json
             dist/assets/crypto-snapshot.js
-          key: market-observations-etf-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: market-observations-etf-v1-
+          key: market-observations-etf-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: market-observations-etf-v2-
       - name: Update market observations
         continue-on-error: true
         run: python3 scripts/update_market_data.py
@@ -62,7 +62,7 @@ jobs:
             dist/assets/etf-holdings.json
             dist/assets/etf-sectors.json
             dist/assets/crypto-snapshot.js
-          key: market-observations-etf-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: market-observations-etf-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Configure market API
         env:
           MARKET_API_BASE: ${{ vars.MARKET_API_BASE }}
