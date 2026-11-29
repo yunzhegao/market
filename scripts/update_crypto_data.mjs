@@ -34,7 +34,8 @@ const global = overview?.global && !(previous.global?.time>overview.global.time)
 const fear = overview?.fear?.length && !(previous.fear?.at(-1)?.time>overview.fear.at(-1).time) ? overview.fear : previous.fear;
 const charts = {...previous.charts};
 for (const [asset,chart] of [["BTC",btc],["ETH",eth]]) {
-  if (chart?.rows?.length && !(charts[asset+"/1440"]?.rows.at(-1)?.[0]>chart.rows.at(-1)[0])) charts[asset+"/1440"] = chart;
+  const key = asset+"/1440";
+  if (chart?.rows?.length) charts[key] = feed.mergeDailyChart(charts[key],chart);
 }
 const securities = {...previous.securities};
 for (const result of equities) for (const [ticker,quote] of Object.entries(result?.quotes ?? {})) {

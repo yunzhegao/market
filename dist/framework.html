@@ -7,14 +7,15 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>回调观察框架 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=market-trend-1">
   <script defer src="./assets/live-config.js"></script>
-  <script defer src="./assets/initial-data.js"></script>
+  <script defer src="./assets/initial-data.js?v=trend-1"></script>
   <script defer src="./assets/initial-live.js"></script>
   <script defer src="./assets/daily-observations.js"></script>
   <script defer src="./assets/market-plot.js"></script>
-  <script defer src="./assets/app.js"></script>
-  <script defer src="./assets/indicators.js"></script>
+  <script defer src="./assets/market-trend.js"></script>
+  <script defer src="./assets/app.js?v=trend-1"></script>
+  <script defer src="./assets/indicators.js?v=trend-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -24,9 +25,9 @@
       <div class="header-start">
         <span class="site-name">市场观察</span>
         <nav class="site-nav" aria-label="网站导航">
-          <a href="./framework.html" aria-current="page">观察框架</a>
           <a href="./world.html">环球市场</a>
           <a href="./crypto.html">加密市场</a>
+          <a href="./framework.html" aria-current="page">观察框架</a>
           <a href="./portfolio.html">组合分析</a>
           <a href="./risk.html">绩效风控</a>
         </nav>
@@ -63,6 +64,10 @@
           <div><dt><button class="indicator-trigger metric-button" type="button" data-indicator="DRAWDOWN" aria-haspopup="dialog"><span>距 52 周收盘高点</span></button></dt><dd id="spym-drawdown">—</dd></div>
         </dl>
       </div>
+      <div class="trend-strip">
+        <dl class="trend-values" id="spym-trend-values" aria-label="均线与乖离率"></dl>
+        <p class="trend-meta"><strong id="spym-trend-state"></strong><span id="spym-trend-date"></span></p>
+      </div>
       <div class="chart-panel">
         <div class="chart-top">
           <div class="chart-readout" id="chart-readout" aria-live="polite"></div>
@@ -71,6 +76,9 @@
               <button type="button" data-range="day" aria-pressed="true">分时</button>
               <button type="button" data-range="5" aria-pressed="false">5 日</button>
               <button type="button" data-range="month" aria-pressed="false">1 月</button>
+              <button type="button" data-range="quarter" aria-pressed="false">3 月</button>
+              <button type="button" data-range="half" aria-pressed="false">半年</button>
+              <button type="button" data-range="year" aria-pressed="false">1 年</button>
             </div>
             <div class="segments" role="group" aria-label="图表类型">
               <button type="button" data-mode="line" aria-pressed="true">折线</button>
@@ -78,6 +86,7 @@
             </div>
           </div>
         </div>
+        <div id="spym-trend-switches" class="trend-switches" role="group" aria-label="叠加日线均线" hidden></div>
         <div class="chart" id="price-chart" tabindex="0" role="group" aria-label="SPYM 价格图，使用左右方向键查看各交易日"></div>
         <p class="chart-empty" id="chart-empty" hidden>当前区间暂无可用行情。</p>
         <div class="chart-bottom"><span id="chart-unit">美东时间</span><button class="text-button" type="button" data-dialog="history">行情明细</button></div>
@@ -94,6 +103,7 @@
         <button class="metric-inline context-metric indicator-trigger metric-button" type="button" data-indicator="VIXTERM" aria-haspopup="dialog">
           <span>VIX / VIX3M</span><strong id="vix-term-value">—</strong><small id="vix-term-date"></small>
         </button>
+        <p class="signal-secondary" id="vix-five"></p>
         <button class="spark indicator-trigger" type="button" id="vix-spark" data-indicator="VIX" aria-haspopup="dialog" aria-label="VIX 波动率小折线，左右键查看点位"></button>
       </article>
       <article class="signal-card signal-fear panel">
@@ -104,20 +114,26 @@
             <span class="metric-timing"><span class="metric-meta" id="fear-meta"></span><span class="data-age" id="fear-age" hidden></span></span>
           </button>
         </h2>
+        <p class="signal-secondary" id="fear-changes"></p>
         <button class="spark indicator-trigger" type="button" id="fear-spark" data-indicator="FEAR" aria-haspopup="dialog" aria-label="恐惧与贪婪小折线，左右键查看点位"></button>
       </article>
       <article class="signal-card signal-breadth panel">
         <h2 class="signal-heading">
-          <button class="indicator-trigger indicator-summary" type="button" data-indicator="BREADTH" aria-haspopup="dialog">
-            <span class="card-header"><span>市场广度</span><span class="ticker">RSP / SPY</span></span>
-            <span class="reading"><strong id="breadth-value">—</strong><span class="chip" id="breadth-band"></span></span>
-            <span class="metric-timing"><span class="metric-meta" id="breadth-meta"></span><span class="data-age" id="breadth-age" hidden></span></span>
+          <button class="indicator-trigger indicator-summary" type="button" data-indicator="BREADTH50" aria-haspopup="dialog">
+            <span class="card-header"><span>市场广度</span><span class="ticker">站上 50 日线</span></span>
+            <span class="reading"><strong id="breadth50-value">—</strong><span id="breadth50-move"></span></span>
+            <span class="metric-timing"><span class="metric-meta" id="breadth50-date"></span><span id="breadth-age" class="data-age" hidden></span></span>
           </button>
         </h2>
-        <button class="spark indicator-trigger" type="button" id="breadth-spark" data-indicator="BREADTH" aria-haspopup="dialog" aria-label="市场广度小折线，左右键查看点位"></button>
-        <button class="metric-inline context-metric indicator-trigger metric-button" type="button" data-indicator="BREADTH50" aria-haspopup="dialog">
-          <span>站上 50 日线</span><strong id="breadth50-value">—</strong><span id="breadth50-move"></span><small id="breadth50-date"></small>
-        </button>
+        <div class="metric-inline">
+          <button class="context-metric indicator-trigger metric-button" type="button" data-indicator="BREADTH200" aria-haspopup="dialog">
+            <span>站上 200 日线</span><strong id="breadth200-value">—</strong><small id="breadth200-date"></small>
+          </button>
+          <button class="context-metric indicator-trigger metric-button" type="button" data-indicator="BREADTH" aria-haspopup="dialog">
+            <span>RSP / SPY 日变动</span><strong id="breadth-ratio">—</strong><small id="breadth-ratio-date"></small>
+          </button>
+        </div>
+        <button class="spark indicator-trigger" type="button" id="breadth-spark" data-indicator="BREADTH50" aria-haspopup="dialog" aria-label="站上 50 日线比例小折线，左右键查看点位"></button>
         <div class="metric-inline" id="breadth-rows"></div>
       </article>
       <article class="signal-card signal-credit panel">
@@ -130,6 +146,11 @@
           </button>
         </h2>
         <button class="spark indicator-trigger" type="button" id="credit-spark" data-indicator="OAS" aria-haspopup="dialog" aria-label="信用利差小折线，左右键查看点位"></button>
+        <div class="metric-inline">
+          <button class="context-metric indicator-trigger metric-button" type="button" data-indicator="IGOAS" aria-haspopup="dialog">
+            <span>IG OAS</span><strong id="ig-credit-value">—</strong><small id="ig-credit-date"></small>
+          </button>
+        </div>
         <div class="metric-inline" id="credit-rows"></div>
       </article>
       <article class="signal-card signal-cross panel">
@@ -148,6 +169,16 @@
   </main>
   <dialog id="history" aria-labelledby="history-title">
     <div class="dialog-header"><h2 id="history-title">SPYM 行情明细</h2><form method="dialog"><button class="close-button" aria-label="关闭">×</button></form></div>
+    <div class="dialog-body trend-detail">
+      <dl class="trend-values" id="history-trend-values" aria-label="全部均线与乖离率"></dl>
+      <p class="trend-meta" id="history-trend-note"></p>
+      <div id="history-trend-switches" class="trend-switches" role="group" aria-label="选择日线图的均线"></div>
+      <form id="trend-lookup" class="trend-lookup">
+        <label>查询其他标的 <input name="symbol" type="text" maxlength="20" autocomplete="off" required placeholder="行情代码"></label>
+        <button class="text-button" type="submit">查看均线</button>
+        <span id="trend-lookup-status" role="status"></span>
+      </form>
+    </div>
     <div class="table-scroll" id="history-table"></div>
     <div class="detail-links"><a class="text-button" id="spym-link" href="https://finance.yahoo.com/quote/SPYM/" target="_blank" rel="noopener noreferrer">SPYM 行情来源</a></div>
   </dialog>
@@ -157,6 +188,11 @@
       <p class="detail-description" id="indicator-description"></p>
       <div class="detail-reading"><strong id="indicator-value"></strong><span id="indicator-change"></span><span id="indicator-meta"></span></div>
       <dl class="detail-stats" id="indicator-stats" hidden></dl>
+      <div id="indicator-trend" class="trend-detail" hidden>
+        <dl class="trend-values" id="indicator-trend-values" aria-label="均线与乖离率"></dl>
+        <p class="trend-meta" id="indicator-trend-note"></p>
+        <div id="indicator-trend-switches" class="trend-switches" role="group" aria-label="选择日线图的均线"></div>
+      </div>
       <div class="detail-chart">
         <div class="chart-top">
           <div class="chart-readout" id="indicator-readout" aria-live="polite"></div>
@@ -165,6 +201,9 @@
               <button type="button" data-detail-range="day" aria-pressed="false">分时</button>
               <button type="button" data-detail-range="5" aria-pressed="false">5 日</button>
               <button type="button" data-detail-range="month" aria-pressed="true">1 月</button>
+              <button type="button" data-detail-range="quarter" aria-pressed="false">3 月</button>
+              <button type="button" data-detail-range="half" aria-pressed="false">半年</button>
+              <button type="button" data-detail-range="year" aria-pressed="false">1 年</button>
             </div>
             <div class="segments" role="group" aria-label="指标图表类型" id="detail-mode-group" hidden>
               <button type="button" data-detail-mode="line" aria-pressed="true">折线</button>

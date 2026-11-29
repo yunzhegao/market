@@ -343,3 +343,28 @@ dialog::backdrop {background:#15213265}
   .header-inner {padding-block:.23rem;row-gap:.24rem}
   .header-start {min-width:min(100%,280px)}
 }
+
+.trend-strip {padding:.36rem .65rem;border-top:1px solid var(--line)}
+.trend-values {display:flex;flex-wrap:wrap;gap:.3rem .65rem;margin:0;font-variant-numeric:tabular-nums}
+.trend-values div {min-width:4.8rem}
+.trend-values dt {color:var(--muted);font-size:.72rem;white-space:nowrap}
+.trend-values dt::before {content:"";display:inline-block;width:.48rem;height:.15rem;margin-right:.24rem;vertical-align:middle;background:var(--trend-color)}
+.trend-values dd {font-size:.81rem;font-weight:650;margin:0}
+.trend-values small {margin-left:.28rem;font-size:.72rem;font-weight:550;white-space:nowrap}
+.trend-meta, .signal-secondary {color:var(--muted);font-size:.73rem;margin:.23rem 0 0}
+.trend-meta {display:flex;flex-wrap:wrap;gap:.12rem .7rem}
+.trend-meta strong {color:var(--ink)}
+.trend-switches {display:flex;flex-wrap:wrap;gap:.15rem .64rem;margin-top:.25rem;color:var(--muted)}
+.trend-switches label {display:inline-flex;align-items:center;gap:.24rem;font-size:.73rem;white-space:nowrap}
+.trend-switches input {accent-color:var(--trend-color);margin:0}
+.trend-switches[hidden],.trend-detail[hidden] {display:none}
+.quote-card .chart-controls,.detail-chart .chart-controls {flex-wrap:wrap}
+.signal-breadth #breadth50-move {font-size:.72rem}
+@media (max-width:760px) {
+  .trend-strip {padding-inline:.54rem}
+  .trend-values {gap:.25rem .55rem}
+  .trend-values div {min-width:0}
+}
+.trend-lookup {display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .6rem;margin-top:.58rem;color:var(--muted);font-size:.74rem}
+.trend-lookup input {max-width:9rem;margin-left:.25rem;border:1px solid var(--line);border-radius:.3rem;background:var(--page);color:var(--ink);font:inherit;padding:.23rem .36rem}
+.signal-card .metric-meta {white-space:normal}

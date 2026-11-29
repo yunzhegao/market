@@ -9,19 +9,19 @@
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
   <link rel="stylesheet" href="./assets/workspace.css">
-  <link rel="stylesheet" href="./assets/crypto.css?v=compact-1">
+  <link rel="stylesheet" href="./assets/crypto.css?v=research-layout-1">
   <script defer src="./assets/live-config.js"></script>
-  <script defer src="./assets/workspace.js?v=risk-1"></script>
+  <script defer src="./assets/workspace.js?v=decision-1"></script>
   <script defer src="./assets/market-plot.js"></script>
   <script defer src="./assets/daily-observations.js"></script>
-  <script defer src="./assets/crypto-feed.js"></script>
+  <script defer src="./assets/crypto-feed.js?v=long-history-1"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=crypto-1"></script>
-  <script defer src="./assets/crypto-research-feed.js?v=compact-1"></script>
-  <script defer src="./assets/crypto-research.js?v=compact-1"></script>
-  <script defer src="./assets/crypto-snapshot.js?v=compact-1"></script>
-  <script defer src="./assets/crypto.js?v=compact-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=decision-1"></script>
+  <script defer src="./assets/crypto-research-feed.js?v=research-layout-1"></script>
+  <script defer src="./assets/crypto-research.js?v=research-layout-1"></script>
+  <script defer src="./assets/crypto-snapshot.js?v=research-layout-1"></script>
+  <script defer src="./assets/crypto.js?v=decision-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -31,9 +31,9 @@
       <div class="header-start">
         <span class="site-name">市场观察</span>
         <nav class="site-nav" aria-label="网站导航">
-          <a href="./framework.html">观察框架</a>
           <a href="./world.html">环球市场</a>
           <a href="./crypto.html" aria-current="page">加密市场</a>
+          <a href="./framework.html">观察框架</a>
           <a href="./portfolio.html">组合分析</a>
           <a href="./risk.html">绩效风控</a>
         </nav>
@@ -73,6 +73,9 @@
             <div><dt>24 小时成交额</dt><dd id="crypto-volume">—</dd></div>
             <div><dt>距历史高点</dt><dd id="crypto-ath">—</dd></div>
             <div><dt>30 日均线</dt><dd id="crypto-average">—</dd></div>
+            <div><dt>200 日均线</dt><dd id="crypto-average-200">—</dd></div>
+            <div><dt>距 30 日均线</dt><dd id="crypto-average-gap">—</dd></div>
+            <div><dt>距 200 日均线</dt><dd id="crypto-average-200-gap">—</dd></div>
             <div><dt>30 日已实现波动率</dt><dd id="crypto-volatility">—</dd></div>
             <div><dt>30 日隐含波动率</dt><dd id="crypto-dvol">—</dd></div>
           </dl>
@@ -96,6 +99,7 @@
           </div>
           <div class="chart" id="crypto-chart" tabindex="0" role="group" aria-label="价格走势，使用左右方向键查看数据"></div>
           <p class="chart-empty" id="crypto-chart-status" role="status"></p>
+          <div class="crypto-ma-legend" id="crypto-ma-legend" hidden></div>
           <div class="chart-bottom"><span id="crypto-chart-meta"></span><a class="text-button" id="crypto-chart-source" href="https://www.kraken.com/prices/bitcoin" target="_blank" rel="noopener noreferrer">行情来源</a></div>
         </div>
       </section>
@@ -109,13 +113,13 @@
         <article class="panel signal-card">
           <div class="card-header"><h2>比特币市值占比</h2><a class="crypto-source" href="https://coinpaprika.com/" target="_blank" rel="noopener noreferrer">CoinPaprika</a></div>
           <div class="reading"><strong id="crypto-dominance">—</strong><span class="metric-unit" id="crypto-dominance-date"></span></div>
+          <div class="crypto-signal-trend" id="crypto-dominance-trend" hidden></div>
           <dl class="crypto-metric-list">
             <div><dt>ETH / BTC</dt><dd id="crypto-eth-btc">—</dd></div>
             <div><dt>加密市场总市值</dt><dd id="crypto-market-cap">—</dd></div>
             <div><dt>总市值 24 小时变化</dt><dd id="crypto-market-change">—</dd></div>
           </dl>
           <dl class="crypto-metric-list" id="crypto-breadth" hidden></dl>
-          <div id="crypto-dominance-trend"></div>
         </article>
         <article class="panel signal-card">
           <div class="card-header"><h2>美国现货 ETF 资金流</h2><a class="crypto-source" href="https://farside.co.uk/bitcoin-etf-flow-all-data/" target="_blank" rel="noopener noreferrer">Farside</a></div>
@@ -155,8 +159,9 @@
             </table>
           </div>
         </section>
-        <section class="panel work-panel" id="crypto-chain-section" aria-labelledby="crypto-chain-title" hidden>
-          <div class="section-line"><h2 id="crypto-chain-title">链上与网络指标</h2></div>
+          <section class="panel work-panel" id="crypto-chain-section" aria-labelledby="crypto-chain-title" hidden>
+            <div class="section-line"><h2 id="crypto-chain-title">链上估值与资金</h2></div>
+            <div class="crypto-chain-trend" id="crypto-mvrv-trend" hidden></div>
           <dl class="crypto-tape crypto-chain" id="crypto-chain"></dl>
         </section>
       </div>
@@ -165,25 +170,29 @@
           <div class="section-line"><h2 id="crypto-securities-title">加密相关证券</h2><span>美股交易时段 · 较前收</span></div>
           <div class="work-table-wrap">
             <table class="work-table crypto-table">
-              <thead><tr><th scope="col">证券</th><th scope="col">价格 · USD</th><th scope="col">涨跌</th><th scope="col">报价 · 美东</th><th scope="col">ETF 净流入</th></tr></thead>
+              <thead><tr><th scope="col">证券</th><th scope="col">价格 · USD</th><th scope="col">涨跌</th><th scope="col">近期走势</th><th scope="col">报价 · 美东</th><th scope="col">ETF 净流入 · 披露日</th></tr></thead>
               <tbody id="crypto-securities-rows"></tbody>
             </table>
           </div>
           <p class="work-note" id="crypto-securities-status">来源 Yahoo Finance</p>
-          <details class="work-method" id="crypto-company-disclosure"><summary>加密相关公司财报</summary>
-            <div class="work-table-wrap"><table class="work-table" id="crypto-company-table"></table></div>
-            <p class="work-note" id="crypto-company-status"></p>
-          </details>
-          <details class="work-method"><summary>现货 ETF 费用与规模</summary>
-            <div class="work-table-wrap"><table class="work-table" id="crypto-fund-costs"></table></div>
-            <p class="work-note">基金规模取发行人披露。基金年度费用以产品发行人资料为准。</p>
-          </details>
         </section>
         <section class="panel work-panel" id="crypto-holdings-section" aria-labelledby="crypto-holdings-title" hidden>
           <div class="section-line"><h2 id="crypto-holdings-title">我的加密资产</h2><a href="./portfolio.html#edit-positions" class="text-button">管理持仓</a></div>
           <div id="crypto-holdings"></div>
         </section>
       </div>
+    </div>
+    <div class="crypto-lists crypto-research-panels">
+      <details class="panel work-panel crypto-cross">
+        <summary>现货 ETF 费用与规模</summary>
+        <div class="work-table-wrap"><table class="work-table" id="crypto-fund-costs"></table></div>
+        <p class="work-note">基金费用与规模来自发行人披露。</p>
+      </details>
+      <details class="panel work-panel crypto-cross" id="crypto-company-disclosure">
+        <summary>加密相关公司财报</summary>
+        <div class="work-table-wrap"><table class="work-table" id="crypto-company-table"></table></div>
+        <p class="work-note" id="crypto-company-status"></p>
+      </details>
     </div>
     <details class="panel work-panel crypto-section crypto-cross" id="crypto-cross">
       <summary id="crypto-cross-title">跨资产相关性与相对强弱</summary>

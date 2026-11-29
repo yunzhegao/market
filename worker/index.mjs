@@ -25,7 +25,7 @@ const market = {
   SPYM: "SPYM", VIX: "^VIX", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "DX-Y.NYB", GOLD: "GC=F", WTI: "CL=F",
 };
-const fred = {OAS: "BAMLH0A0HYM2", DGS2: "DGS2", DGS5: "DGS5", DGS10: "DGS10", DGS30: "DGS30"};
+const fred = {OAS: "BAMLH0A0HYM2", IGOAS: "BAMLC0A0CM", DGS2: "DGS2", DGS5: "DGS5", DGS10: "DGS10", DGS30: "DGS30"};
 const eastDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -75,8 +75,8 @@ function yahooReading(result, key, interval, detailed) {
   if (!meta) throw new Error("missing chart metadata");
   const rows = yahooRows(result);
   const shares = stocks.has(key);
-  const regular = meta.currentTradingPeriod?.regular;
   const stamp = meta.regularMarketTime * 1000;
+  const regular = regularPeriod(meta, stamp);
   const regularDay = finite(stamp) ? dayOf(stamp) : null;
   const selected = shares && regularDay ? rows.filter(row => dayOf(row[0]) === regularDay) : rows;
   const sample = last(selected);
@@ -286,7 +286,6 @@ async function getFear() {
 
 const marketContextSources = {
   DRAWDOWN: getSpymCloses,
-  BREADTH50: getBreadth50,
   VIXTERM: getVixTerm,
 };
 
@@ -329,22 +328,27 @@ async function getSpymCloses() {
     ? {source: "nasdaq", rows} : null;
 }
 
-async function getBreadth50() {
+async function getBreadth() {
   const path = "/advance-decline/ma_percentage_historical.json";
+  const today = dayOf(Date.now());
   for (const host of ["https://r2.deanfi.com", "https://raw.githubusercontent.com/DeanFinancials/deanfi-data/main"]) {
     try {
       const {data, metadata} = await upstream(host + path);
-      const rows = data.flatMap(({date, ma_50}) => {
-        const share = ma_50?.percentage_above;
-        return csvDate(date) === date && date <= dayOf(Date.now()) && finite(share) && share >= 0 && share <= 100
-          ? [[date, share]] : [];
-      }).sort((a, b) => a[0].localeCompare(b[0])).slice(-35);
-      if (rows.length >= 6) return {source: "deanfi", rows, timestamp: metadata?.generated_at};
+      const series = Object.fromEntries([50, 200].map(size => {
+        const rows = data.flatMap(entry => {
+          const {date} = entry;
+          const share = entry["ma_" + size]?.percentage_above;
+          return csvDate(date) === date && date <= today && finite(share) && share >= 0 && share <= 100
+            ? [[date, share]] : [];
+        }).sort((a, b) => a[0].localeCompare(b[0])).slice(-55);
+        return ["BREADTH" + size, rows.length ? {source:"deanfi", rows, timestamp:metadata?.generated_at} : null];
+      }));
+      if (Object.values(series).some(Boolean)) return series;
     } catch {
-      // The GitHub mirror has the same series when the primary endpoint is unavailable.
+      // Try the mirror when the primary endpoint is unavailable.
     }
   }
-  return null;
+  return {};
 }
 
 async function cboeCloses(symbol, end) {
@@ -416,21 +420,80 @@ async function getDetail(key) {
 }
 
 const worldSymbol = /^\^?[A-Z0-9][A-Z0-9.=^\-]{0,18}$/;
+const trendCache = new Map();
+
+async function adjustedHistory(symbol) {
+  const cached = trendCache.get(symbol);
+  if (cached?.until > Date.now()) return cached.history;
+  const now = Date.now();
+  const period = {period1:Math.floor(now / 1000) - 3 * 365 * 86400, period2:Math.ceil(now / 1000)};
+  for (const host of yahooHosts) {
+    try {
+      const chart = await yahooSymbolChart(symbol, host, "1d", period);
+      const zone = chart.meta?.exchangeTimezoneName;
+      if (!zone) continue;
+      const clock = new Intl.DateTimeFormat("sv-SE", {timeZone:zone, year:"numeric", month:"2-digit", day:"2-digit"});
+      const today = clock.format(now);
+      const session = chart.meta.currentTradingPeriod?.regular;
+      const settled = session?.end > 0 && session.end * 1000 <= now && clock.format(session.end * 1000) === today;
+      const raw = chart.indicators?.quote?.[0];
+      const adjusted = chart.indicators?.adjclose?.[0]?.adjclose;
+      const samples = (chart.timestamp ?? []).flatMap((time, i) => {
+        const close = raw?.close?.[i], adj = adjusted?.[i];
+        if (!finite(time) || !finite(close) || !(close > 0) || !finite(adj) || !(adj > 0)) return [];
+        const date = clock.format(time * 1000);
+        return date <= today ? [[date, adj / close, close, raw.open?.[i], raw.high?.[i], raw.low?.[i]]] : [];
+      });
+      const basis = samples.at(-1);
+      if (!basis) continue;
+      const byDate = new Map();
+      for (const [date, factor, ...values] of samples) {
+        if (date === today && !settled) continue;
+        const scale = factor / basis[1];
+        byDate.set(date, [date, ...values.map(value => finite(value) ? value * scale : null)]);
+      }
+      const rows = [...byDate.values()].sort((a,b) => a[0].localeCompare(b[0]));
+      if (!rows.length) continue;
+      const history = {source:"yahoo", basisDate:basis[0], currency:chart.meta.currency, rows};
+      if (trendCache.size >= 128) trendCache.delete(trendCache.keys().next().value);
+      trendCache.set(symbol, {until:now + 180000, history});
+      return history;
+    } catch {
+      // Try the second Yahoo host before returning unavailable.
+    }
+  }
+  return null;
+}
+
 const conversionCurrencies = ["EUR", "GBP", "JPY", "SGD", "HKD", "CNY", "AUD", "CAD", "CHF", "KRW", "TWD", "CNH"];
 const worldCache = new Map();
 
-function equitySession(meta, stamp) {
-  if (meta.exchangeTimezoneName !== "America/New_York" || !["EQUITY","ETF"].includes(meta.instrumentType)) return null;
+function regularPeriod(meta, stamp) {
+  const zone = meta.exchangeTimezoneName;
+  if (!zone || !finite(stamp)) return null;
+  const clock = new Intl.DateTimeFormat("sv-SE", {timeZone:zone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const active = meta.currentTradingPeriod?.regular;
+  const recorded = meta.tradingPeriods?.regular ?? meta.tradingPeriods;
+  const periods = Array.isArray(recorded) ? recorded.flat().filter(item => item?.start && item?.end) : [];
+  if (active?.start && active?.end) periods.push(active);
+  const day = clock.format(stamp);
+  return periods.findLast(item => clock.format(item.start * 1000) === day) ?? null;
+}
+
+function equitySession(meta, stamp, period, regularTime) {
+  if (!finite(stamp) || !["EQUITY","ETF","INDEX"].includes(meta.instrumentType)) return null;
+  if (period) {
+    if (stamp < period.start * 1000) return "pre";
+    if (stamp > period.end * 1000) return "post";
+    return Math.abs(stamp - period.end * 1000) <= 60000 ? "close" : "regular";
+  }
+  if (meta.exchangeTimezoneName !== "America/New_York") return null;
   const parts = eastParts.formatToParts(stamp);
   const hour = Number(parts.find(part => part.type === "hour")?.value);
   const minute = Number(parts.find(part => part.type === "minute")?.value);
   const clock = hour * 60 + minute;
-  const periods = meta.currentTradingPeriod || {};
-  if (stamp >= periods.regular?.start * 1000 && stamp <= periods.regular?.end * 1000) return "regular";
-  for (const [key,label] of [["pre","pre"],["post","post"]]) {
-    if (stamp >= periods[key]?.start * 1000 && stamp <= periods[key]?.end * 1000) return label;
-  }
-  return clock < 570 ? "pre" : clock > 960 ? "post" : "regular";
+  if (stamp > regularTime && dayOf(stamp) === dayOf(regularTime)) return "post";
+  return clock < 570 ? "pre" : clock > 960 ? "post" : clock === 960 ? "close" : "regular";
 }
 
 const adrTicker = /^[A-Z][A-Z0-9.-]{0,14}$/;
@@ -632,11 +695,18 @@ async function worldReading(symbol) {
       const step = Math.max(1, Math.ceil(rows.length / 32));
       const spark = rows.filter((_, i) => i % step === 0).map(row => row[1]);
       if (last(spark) !== current) spark.push(current);
-      const regular = meta.currentTradingPeriod?.regular;
+      const regular = regularPeriod(meta,time);
+      const session = equitySession(meta,time,regular,tradeTime);
+      const marked = regularPeriod(meta,tradeTime);
+      const matchedPost = session === "post" && finite(tradeTime) && time > tradeTime
+        && meta.exchangeTimezoneName === "America/New_York" && dayOf(time) === dayOf(tradeTime);
+      const regularSession = matchedPost ? "close" : equitySession(meta,tradeTime,marked,tradeTime);
       const quote = {
         price: current, previous: changeBase(meta, meta.regularMarketPrice ?? current), time, spark, source: "yahoo",
         timezone: meta.exchangeTimezoneName, currency: meta.currency,
-        session: equitySession(meta,time),
+        session,
+        regular: finite(tradeTime) && finite(meta.regularMarketPrice)
+          ? {price:meta.regularMarketPrice,time:tradeTime,session:regularSession} : null,
         delayMinutes: symbol.endsWith(".SI") ? 20 : /\.HK$|^\^HS/.test(symbol) ? 15 : null,
         sessionStart: finite(regular?.start) ? regular.start * 1000 : null,
         sessionEnd: finite(regular?.end) ? regular.end * 1000 : null,
@@ -803,16 +873,22 @@ async function cryptoBreadth() {
     const chart = await yahooSymbolChart(symbol+"-USD",yahooHosts[0],"1d","3mo");
     const prices = chart.indicators?.quote?.[0]?.close ?? [];
     const complete = (chart.timestamp ?? []).flatMap((time,i)=>time*1000+dayMs<=Date.now() && prices[i]>0 ? [[time*1000,prices[i]]] : []).slice(-50);
-    if (complete.length!==50 || complete.some(([time],i)=>i && time-complete[i-1][0]!==dayMs)) return null;
-    const [time,price] = complete.at(-1);
+    const [time,price] = complete.at(-1) ?? [];
+    const consecutive = complete.length===50 && !complete.some(([stamp],i)=>i && stamp-complete[i-1][0]!==dayMs);
     const mean = complete.reduce((sum,[,close])=>sum+close,0)/50;
-    return {time,above:price>mean,rows:complete.slice(-8)};
+    return {time,above:consecutive?price>mean:null,rows:complete.filter(([stamp])=>time-stamp<8*dayMs).slice(-8)};
   });
-  const time = Math.max(...Object.values(results).map(row=>row?.time ?? 0));
-  const latest = Object.values(results).filter(row=>row?.time===time);
-  if (!latest.length) throw new Error("No breadth data");
+  const aligned = Object.values(results).filter(row=>typeof row?.above==="boolean");
+  const time = Math.max(0,...aligned.map(row=>row.time));
+  const latest = aligned.filter(row=>row.time===time);
+  const trends = Object.fromEntries(Object.entries(results).flatMap(([key,row])=>row?.rows.length>=7 ? [[key,row.rows]] : []));
+  const fallback = await cryptoFeed.watchHistory(symbols.filter(key=>!trends[key]));
+  for (const key of symbols) if (!trends[key]) {
+    if (fallback[key] || results[key]?.rows.length>=2) trends[key] = fallback[key] ?? results[key].rows;
+  }
+  if (!latest.length && !Object.keys(trends).length) throw new Error("No breadth or trend data");
   return {time,above:latest.filter(row=>row.above).length,count:latest.length,total:symbols.length,
-    trends:Object.fromEntries(Object.entries(results).flatMap(([key,row])=>row ? [[key,row.rows]] : []))};
+    trends};
 }
 
 async function completeValuationFx(prices, cutoffs) {
@@ -1022,8 +1098,18 @@ export default {
       await completeValuationFx(prices,cutoffs).catch(()=>{});
       return Response.json({prices},{headers});
     }
+    if (scope === "trend") {
+      const input = url.searchParams.get("symbol");
+      const symbol = Object.hasOwn(market, input) ? market[input] : input;
+      if (!symbol || !worldSymbol.test(symbol)) return Response.json({error:"symbol"}, {status:400, headers});
+      const history = await adjustedHistory(symbol);
+      return Response.json({history}, {status:history ? 200 : 503, headers});
+    }
     if (scope === "context") {
-      const context = await gather(Object.keys(marketContextSources), key => marketContextSources[key]());
+      const [other, breadth] = await Promise.all([
+        gather(Object.keys(marketContextSources), key => marketContextSources[key]()), getBreadth(),
+      ]);
+      const context = {...other, ...breadth};
       return Response.json({context}, {status: Object.values(context).some(Boolean) ? 200 : 503, headers});
     }
     if (scope === "chart5") {
@@ -1046,7 +1132,7 @@ export default {
     if (scope === "spym") quotes = await gather(["SPYM"], getQuote);
     else if (scope === "indices") quotes = await gather(["VIX", "SPY", "RSP", "IWM", "QQQ"], getQuote);
     else if (scope === "cross") quotes = await gather(["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], getQuote);
-    else if (scope === "observations") observations = await gather(["OAS", "DGS10", "FEAR"], key => key === "FEAR" ? getFear() : getFred(key));
+    else if (scope === "observations") observations = await gather(["OAS", "IGOAS", "DGS10", "FEAR"], key => key === "FEAR" ? getFear() : getFred(key));
     else return Response.json({error: "scope"}, {status: 400, headers});
     const any = [...Object.values(quotes), ...Object.values(observations)].some(Boolean);
     return Response.json({checkedAt: new Date().toISOString(), quotes, observations}, {status: any ? 200 : 503, headers});

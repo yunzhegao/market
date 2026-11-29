@@ -8,20 +8,22 @@
   <title>投资组合绩效与风险分析 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=crypto-1">
+  <link rel="stylesheet" href="./assets/workspace.css?v=decision-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=crypto-1"></script>
-  <script defer src="./assets/workspace.js?v=risk-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=decision-1"></script>
+  <script defer src="./assets/workspace.js?v=decision-1"></script>
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
-  <script defer src="./assets/portfolio-etf.js?v=crypto-1"></script>
+  <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
   <script defer src="./assets/performance-model.js?v=risk-1"></script>
   <script defer src="./assets/portfolio-performance.js?v=statement-performance-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=crypto-1"></script>
-  <script defer src="./assets/portfolio-journal.js?v=crypto-1"></script>
-  <script defer src="./assets/portfolio.js?v=crypto-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-targets.js"></script>
+  <script defer src="./assets/portfolio-real-risk.js"></script>
+  <script defer src="./assets/portfolio.js?v=decision-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -31,9 +33,9 @@
       <div class="header-start">
         <span class="site-name">市场观察</span>
         <nav class="site-nav" aria-label="网站导航">
-          <a href="./framework.html">观察框架</a>
           <a href="./world.html">环球市场</a>
           <a href="./crypto.html">加密市场</a>
+          <a href="./framework.html">观察框架</a>
           <a href="./portfolio.html">组合分析</a>
           <a href="./risk.html" aria-current="page">绩效风控</a>
         </nav>
@@ -64,12 +66,42 @@
     </div>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
+    <div class="work-stack real-risk-stack">
+      <section class="panel work-panel" aria-labelledby="real-risk-title">
+        <div class="section-line"><h2 id="real-risk-title">实盘净值与回撤控制</h2><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div>
+        <p class="work-note" id="real-risk-status" role="status"></p>
+        <dl class="risk-overview" id="real-risk-metrics"></dl>
+        <p class="work-note" id="real-risk-quote-basis" hidden></p>
+        <details class="work-method" id="real-risk-series" hidden>
+          <summary>查看剔除出入金后的净值指数</summary>
+          <div class="chart" id="real-risk-chart" tabindex="0" aria-label="实盘净值指数，使用左右方向键查看记录" role="group"></div>
+          <div class="chart-readout" id="real-risk-readout" aria-live="polite"></div>
+        </details>
+        <p class="work-note">以已确认的全组合期末净值为准，外部出入金按入账日末扣除。高点和最大回撤取已核对的观测点，两个快照之间的高点可能更高。</p>
+      </section>
+      <section class="panel work-panel" aria-labelledby="real-budget-title">
+        <div class="section-line"><h2 id="real-budget-title">动态加仓风险预算</h2><span id="real-budget-date"></span></div>
+        <div class="page-tools risk-controls">
+          <label>实盘减仓红线 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" placeholder="自行设置"></label>
+          <label>同步下跌 % <input id="real-budget-shock" type="number" min="0.1" max="100" step="any" value="10"></label>
+          <label>同日已持有的受压市值 <input id="real-budget-exposure" type="number" min="0" step="any" placeholder="按核对日填写"></label>
+        </div>
+        <dl class="risk-overview" id="real-budget-metrics"></dl>
+        <p class="work-note" id="real-budget-status" role="status"></p>
+        <p class="work-note">假设从不参与该冲击的资金换入资产，换入后承受相同跌幅。扣除现有敞口的情景损失，再计算可增加的敞口上限。可用资金由换仓模拟器另行核对。</p>
+      </section>
+    </div>
     <section class="portfolio-journal journal-compact" id="portfolio-journal" aria-label="实际增长与流水">
-      <div class="journal-status-line"><span id="journal-status" role="status"></span><a href="./portfolio.html#portfolio-journal" class="text-button">实际增长与流水</a></div>
+      <div class="journal-status-line"><span id="journal-status" role="status"></span><a href="./portfolio.html#portfolio-journal" class="text-button">管理流水</a></div>
       <div id="journal-results" class="journal-results" hidden>
         <span id="journal-growth-period"></span><span>净入金 <strong id="journal-net-in"></strong></span><span><span id="journal-growth-label">投资净增长</span> <strong id="journal-growth"></strong></span>
       </div>
     </section>
+    <section id="broker-history" class="panel work-panel" aria-labelledby="broker-history-title" hidden>
+        <div class="section-line"><h2 id="broker-history-title">券商实际投资绩效</h2><span>USD</span></div>
+        <div class="work-table-wrap"><table class="work-table" id="broker-history-table"></table></div>
+        <div id="broker-valuation-checks"></div>
+      </section>
     <div id="risk-simulation-banner" class="panel work-panel risk-simulation-banner" hidden>
       <span id="risk-simulation-status"></span>
       <a class="text-button" href="./risk.html">返回实际持仓</a>
@@ -80,21 +112,6 @@
       <p><a class="text-button" href="./portfolio.html">前往组合分析</a></p>
     </section>
     <div id="portfolio-results" class="work-stack" hidden>
-      <section id="broker-history" class="panel work-panel" aria-labelledby="broker-history-title" hidden>
-        <div class="section-line"><h2 id="broker-history-title">券商结单净增长</h2><span>USD</span></div>
-        <div class="work-table-wrap"><table class="work-table" id="broker-history-table"></table></div>
-        <div id="broker-valuation-checks"></div>
-      </section>
-      <section class="panel work-panel" aria-labelledby="risk-overview-title">
-        <div class="section-line"><h2 id="risk-overview-title">核心风险指标 · 历史估算</h2><span id="risk-overview-period"></span></div>
-        <dl id="risk-overview" class="risk-metrics risk-overview"></dl>
-        <div class="page-tools risk-controls">
-          <label for="drawdown-limit">回撤上限 %</label>
-          <input id="drawdown-limit" type="number" min="0" max="100" step="0.1">
-          <span id="drawdown-distance" class="work-note"></span>
-        </div>
-        <progress id="drawdown-progress" value="0" max="100" aria-label="回撤预算已使用比例" hidden></progress>
-      </section>
         <section class="performance-block panel work-panel" aria-labelledby="performance-title">
           <div class="section-line performance-heading">
             <h2 id="performance-title">历史行情模拟与绩效估算</h2>
@@ -135,6 +152,16 @@
             <p>组合和基准统一按显示币种、起点和新加坡时间周二至周六 06:00 的收盘估值取样。证券收益使用分红和拆股调整收盘价，现金含汇率变化。含 BOXX 的两条基准均按 60% 股票 ETF 和 40% BOXX 每期再平衡，未扣再平衡成本。报价缺失时采用最长的连续有效区间。</p>
           </details>
         </section>
+      <section class="panel work-panel" aria-labelledby="risk-overview-title">
+        <div class="section-line"><h2 id="risk-overview-title">核心风险指标 · 历史估算</h2><span id="risk-overview-period"></span></div>
+        <dl id="risk-overview" class="risk-metrics risk-overview"></dl>
+        <div class="page-tools risk-controls">
+          <label for="drawdown-limit">模拟回撤参考上限 %</label>
+          <input id="drawdown-limit" type="number" min="0" max="100" step="0.1">
+          <span id="drawdown-distance" class="work-note"></span>
+        </div>
+        <progress id="drawdown-progress" value="0" max="100" aria-label="模拟回撤参考上限已用比例" hidden></progress>
+      </section>
             <section class="panel work-panel" id="performance-attribution" aria-labelledby="attribution-title" hidden>
               <div class="section-line"><h2 id="attribution-title">区间收益与回撤归因</h2></div>
               <p class="work-note" id="performance-drawdown"></p>
@@ -145,7 +172,7 @@
               </div>
             </section>
           <section class="panel work-panel" aria-labelledby="risk-title">
-            <div class="section-line"><h2 id="risk-title">组合风险分析</h2><span id="risk-account"></span></div>
+            <div class="section-line"><h2 id="risk-title">波动率与持仓风险贡献</h2><span id="risk-account"></span></div>
             <div class="page-tools risk-controls">
               <div class="segments" role="group" aria-label="风险分析区间">
                 <button type="button" data-risk-range="month" aria-pressed="false">1 月</button>
@@ -192,7 +219,7 @@
           </section>
       <div class="risk-bottom">
           <section class="panel work-panel" aria-labelledby="stress-title">
-            <div class="section-line"><h2 id="stress-title">压力情景</h2><button type="button" class="text-button" id="edit-stress">调整冲击</button></div>
+            <div class="section-line"><h2 id="stress-title">压力情景及联合压力测试</h2><button type="button" class="text-button" id="edit-stress">调整冲击</button></div>
             <div class="work-table-wrap"><table class="work-table" id="stress-table"></table></div>
             <p class="work-note">冲击由你设定。外币冲击相对当前显示币种。</p>
             <details class="work-method" id="crypto-allocation-stress">

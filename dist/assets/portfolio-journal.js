@@ -190,6 +190,7 @@ function renderPortfolioJournal() {
   section.hidden = demo;
   if (demo) return;
   const book = readPrivateJournal();
+  if (by("real-risk-title")) renderRealRisk(book);
   const {stats,pending,message} = journalDisplayState(book,portfolio.base);
   const summary = by("journal-summary-status");
   if (summary) summary.textContent = pending ? pending+" 条待核对" : book.entries.length ? book.entries.length+" 条记录" : "可选";

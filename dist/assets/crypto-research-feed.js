@@ -100,6 +100,16 @@
     return {time:raw.time,funding:parse(row.fundingRate)*100,interest:parse(row.openInterestValue),
       premium:mark>0 && index>0 ? (mark/index-1)*100 : null,interval:interval>0?interval:null};
   }
+  async function openInterestHistory() {
+    const query = new URLSearchParams({category:"linear",symbol:"BTCUSDT",intervalTime:"1d",limit:"8"});
+    const raw = await read("https://api.bybit.com/v5/market/open-interest?"+query);
+    if (raw.retCode!==0) throw new Error("No BTC open interest history");
+    const points = (raw.result?.list ?? []).map(row=>[parse(row.timestamp),parse(row.openInterest)])
+      .filter(([time,value])=>time>0 && time<=Date.now() && valid(value) && value>=0).sort(([a],[b])=>a-b);
+    const rows = [...new Map(points)];
+    if (rows.length<2) throw new Error("Insufficient BTC open interest history");
+    return {time:rows.at(-1)[0],rows};
+  }
   async function futures(asset) {
     const raw = await read("https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency="+asset+"&kind=future");
     const expiries = (raw.result ?? []).flatMap(row=>{
@@ -138,18 +148,15 @@
     if (!rows.length) throw new Error("No DVOL");
     return {time:rows.at(-1)[0]+day,rows};
   }
-  const chainMetrics = ["CapMVRVCur","CapRealUSD","SplyCur","SplyActPct1yr","FeeTotNtv","AdrActCnt","TxCnt"];
-  async function chainMetric(metric,asset="btc") {
-    const params = new URLSearchParams({assets:asset,metrics:metric,frequency:"1d",start_time:iso(Date.now()-10*day),page_size:"20"});
+  const chainMetrics = ["CapMVRVCur","CapRealUSD","SplyCur","AdrActCnt"];
+  async function chainMetric(metric) {
+    const days = metric==="CapMVRVCur" ? 32 : 10;
+    const params = new URLSearchParams({assets:"btc",metrics:metric,frequency:"1d",start_time:iso(Date.now()-days*day),page_size:"40"});
     const raw = await read("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?"+params);
-    const rows = (raw.data ?? []).map(row=>[Date.parse(row.time),parse(row[metric])]).filter(([time,value])=>valid(time) && valid(value));
+    const rows = (raw.data ?? []).map(row=>[Date.parse(row.time),parse(row[metric])])
+      .filter(([time,value])=>valid(time) && time<=Date.now() && valid(value)).sort(([a],[b])=>a-b).slice(-(metric==="CapMVRVCur"?30:10));
     if (!rows.length) throw new Error("No chain metric");
-    return {time:rows.at(-1)[0],value:rows.at(-1)[1]};
-  }
-  async function chainFees() {
-    const raw = await read("https://mempool.space/api/v1/fees/recommended");
-    if (!(raw.fastestFee>0)) throw new Error("No fee estimate");
-    return {time:Date.now(),value:raw.fastestFee};
+    return {time:rows.at(-1)[0],value:rows.at(-1)[1],rows};
   }
   async function collect(jobs) {
     const entries = await Promise.all(Object.entries(jobs).map(async ([key,job])=>{
@@ -161,7 +168,6 @@
     ...(worker ? {flowBTC:()=>flows("BTC"),flowETH:()=>flows("ETH"),aumIBIT:()=>fundAssets("IBIT"),aumETHA:()=>fundAssets("ETHA")} : {}),
     ...(glassnodeKey ? {
       longTermHolders:()=>glassnode("supply/lth_sum",glassnodeKey),
-      exchangeBalance:()=>glassnode("distribution/balance_exchanges",glassnodeKey),
       exchangeFlow:()=>glassnode("transactions/transfers_volume_exchanges_net_pit",glassnodeKey)
     } : {}),
     supply,
@@ -169,7 +175,7 @@
       ["perp"+asset,()=>perpetual(asset)],["dvol"+asset,()=>dvol(asset)],["future"+asset,()=>futures(asset)]
     ])),
     ...Object.fromEntries(chainMetrics.map(metric=>[metric,()=>chainMetric(metric)])),
-    stakingETH:()=>chainMetric("SplyActStkedNtv","eth"),chainFees
+    btcOpenInterest:openInterestHistory
   });
   function merge(previous={},next={}) {
     const combined = {...previous};

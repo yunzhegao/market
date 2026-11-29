@@ -2,6 +2,12 @@
 
 const currencyList = ["USD","SGD","HKD","CNY","EUR","GBP","JPY","AUD","CAD","CHF","KRW","TWD","CNH"];
 const assetKinds = {stock:"个股", etf:"ETF", crypto:"加密现货", stable:"稳定币", cash:"现金"};
+const equitySectorNames = {
+  technology:"信息技术",financials:"金融",communication:"通讯服务",health:"医疗保健",
+  discretionary:"非必需消费",industrial:"工业",staples:"必需消费",energy:"能源",
+  utilities:"公用事业",realestate:"房地产",materials:"原材料",
+};
+const stockSectorValue = value => Object.hasOwn(equitySectorNames,value) ? value : "";
 const buckets = {
   core:"核心股票", tech:"科技成长", bank:"金融", equity:"其他股票", gold:"黄金",
   duration:"长久期债券", reserve:"现金替代", cash:"现金",
@@ -76,7 +82,8 @@ function normalizePortfolio(raw) {
     const privateDetails = privateCoin({kind}) ? {platform:cleanText(row.platform), walletLabel:cleanText(row.walletLabel),
       network:cleanText(row.network), custody:cleanText(row.custody), staked, availableQuantity} : {};
     return {account, kind, currency, symbol, quantity, price, previous, cost, bucket,
-      name: cleanText(row.name), role: cleanText(row.role), available: row.available !== false, ...privateDetails};
+      name: cleanText(row.name), role: cleanText(row.role), available: row.available !== false,
+      ...(kind === "stock" && stockSectorValue(row.sector) ? {sector:row.sector} : {}), ...privateDetails};
   });
   const weights = (Array.isArray(raw.weights) ? raw.weights.slice(0,800) : []).map(row => {
     const fund = cleanText(row?.fund,19).toUpperCase();
@@ -252,25 +259,33 @@ function jointStressScenario(scenarios) {
   ]));
 }
 
+function orderSymbol(value, currency, classification) {
+  const symbol = cleanText(value,19).toUpperCase();
+  const [kind] = String(classification ?? "").split("/");
+  const code = coinCode(symbol);
+  const inferredCoin = cryptoCoins.has(code) || privateCoin({kind});
+  return {symbol:inferredCoin && /^[A-Z0-9]{2,12}$/.test(code) && currency==="USD" ? code+"-USD" : symbol, inferredCoin};
+}
+
 function simulate(positions, orders) {
   const after = positions.map(row => ({...row}));
-  const errors = [], cashChanges = new Map();
+  const errors = [], cashChanges = new Map(), funding = [];
+  let incomplete = false;
   let executed = 0;
   for (const order of orders) {
     const account = cleanText(order.account), currency = order.currency;
-    let symbol = cleanText(order.symbol,19).toUpperCase();
+    const {symbol, inferredCoin} = orderSymbol(order.symbol, currency, order.classification);
     const [specifiedKind,specifiedBucket] = String(order.classification ?? "").split("/");
-    const code = coinCode(symbol);
-    const inferredCoin = cryptoCoins.has(code) || privateCoin({kind:specifiedKind});
-    if (inferredCoin && /^[A-Z0-9]{2,12}$/.test(code) && currency==="USD") symbol = code+"-USD";
     const quantity = numberFromInput(order.quantity), price = numberFromInput(order.price), fee = numberFromInput(order.fee) ?? 0;
-    if (!account || !symbol || !numeric(quantity) || !numeric(price) || !numeric(fee) || quantity <= 0 || price <= 0 || fee < 0 || !currencyValid(currency) || !symbolValid(symbol) || (inferredCoin && currency!=="USD")) {
-      errors.push("请补齐每笔操作的账户、代码、数量和成交价。");
+    if (!["buy","sell"].includes(order.side) || !account || !symbol || !numeric(quantity) || !numeric(price) || !numeric(fee) || quantity <= 0 || price <= 0 || fee < 0 || !currencyValid(currency) || !symbolValid(symbol) || (inferredCoin && currency!=="USD")) {
+      incomplete = true;
+      errors.push("请补齐每笔操作的账户、方向、代码、数量和成交价。");
       continue;
     }
     const matches = after.filter(row => row.kind !== "cash" && row.account === account && row.currency === currency && row.symbol === symbol);
     const isSell = order.side === "sell";
     if (isSell && matches.reduce((value,row)=>value+row.quantity,0) < quantity-1e-8) {
+      incomplete = true;
       errors.push(account + " 的 " + symbol + " 持仓不足。");
       continue;
     }
@@ -289,8 +304,9 @@ function simulate(positions, orders) {
         : Object.hasOwn(assetKinds,specifiedKind) && specifiedKind!=="cash" ? specifiedKind : kind);
       const group = cryptoAsset({kind:type,symbol})?.bucket ?? other?.bucket
         ?? (Object.hasOwn(buckets,specifiedBucket) && specifiedBucket!=="cash" ? specifiedBucket : bucket);
+      const sector = type === "stock" ? stockSectorValue(order.sector) || other?.sector : "";
       after.push({account,currency,symbol,quantity,price:other?.price ?? price,previous:null,cost:price,
-        kind:type,bucket:group,
+        kind:type,bucket:group,...(sector ? {sector} : {}),
         name:other?.name || "",role:other?.role || "",available:true});
     }
     const cashKey = JSON.stringify([account,currency]);
@@ -298,10 +314,14 @@ function simulate(positions, orders) {
     cashChanges.set(cashKey,(cashChanges.get(cashKey) ?? 0)+delta);
     executed++;
   }
+  const projected = after.filter(row => row.kind !== "cash").map(row => ({...row}));
   for (const [key,delta] of cashChanges) {
     const [account,currency] = JSON.parse(key);
     const cash = after.filter(row=>row.kind === "cash" && row.account === account && row.currency === currency && row.available);
-    const total = cash.reduce((value,row)=>value+row.quantity,0)+delta;
+    const available = sum(cash, "quantity") ?? 0;
+    const total = available + delta;
+    const shortfall = total < -1e-8 ? -total : 0;
+    funding.push({account,currency,available,change:delta,remaining:total,shortfall});
     if (total < -1e-8) {
       errors.push(account + " 的 " + currency + " 现金不足 " + (-total).toFixed(2) + "。");
       continue;
@@ -309,5 +329,5 @@ function simulate(positions, orders) {
     for (const row of cash) row.quantity = 0;
     after.push({account,currency,symbol:currency,kind:"cash",quantity:Math.max(0,total),price:1,previous:1,cost:1,bucket:"cash",available:true});
   }
-  return {positions:errors.length ? null : after,errors:[...new Set(errors)],executed};
+  return {positions:errors.length ? null : after, errors:[...new Set(errors)], executed, funding, incomplete, projected};
 }

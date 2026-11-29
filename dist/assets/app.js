@@ -35,20 +35,20 @@ const eastCalendar = new Intl.DateTimeFormat("en-US", {
 });
 const scopes = {
   spym: ["SPYM"], indices: ["VIX", "SPY", "RSP", "IWM", "QQQ"],
-  cross: ["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], observations: ["OAS", "DGS10", "FEAR"],
+  cross: ["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], observations: ["OAS", "IGOAS", "DGS10", "FEAR"],
 };
 
 const indicatorNames = {
   SPYM: "SPYM", VIX: "VIX 波动率", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "美元指数", GOLD: "黄金期货", WTI: "WTI 原油",
   OAS: "信用利差", DGS10: "十年期美债收益率", FEAR: "恐贪指数",
-  DRAWDOWN: "52 周回撤", BREADTH50: "站上 50 日线", VIXTERM: "VIX / VIX3M",
+  DRAWDOWN: "52 周回撤", BREADTH50: "站上 50 日线", BREADTH200: "站上 200 日线", IGOAS: "投资级债利差", VIXTERM: "VIX / VIX3M",
 };
 const sourceGroups = [
-  ["FRED", ["OAS", "DGS10"]],
+  ["FRED", ["OAS", "IGOAS", "DGS10"]],
   ["CNN", ["FEAR"]],
   ["市场报价", [...scopes.spym, ...scopes.indices, ...scopes.cross]],
-  ["DeanFi", ["BREADTH50"]], ["Cboe", ["VIXTERM"]], ["SPYM 日线", ["DRAWDOWN"]],
+  ["DeanFi", ["BREADTH50", "BREADTH200"]], ["Cboe", ["VIXTERM"]], ["SPYM 日线", ["DRAWDOWN"]],
 ];
 
 function failuresLabel() {
@@ -95,7 +95,8 @@ const htmlText = (id, value) => { byId(id).textContent = value; };
 function sourceURL(key) {
   const source = liveQuote(key)?.source || series(key).source;
   if (source === "nasdaq") return "https://www.nasdaq.com/market-activity/etf/" + key.toLowerCase();
-  if (source === "fred") return sourceUrls.fred + (key === "OAS" ? "BAMLH0A0HYM2" : key);
+  const fredCode = {OAS:"BAMLH0A0HYM2", IGOAS:"BAMLC0A0CM"}[key];
+  if (source === "fred" || fredCode) return sourceUrls.fred + (fredCode ?? key);
   if (source === "stooq") return "https://stooq.com/q/?s=" + encodeURIComponent(key.toLowerCase() + ".us");
   return sourceUrls[source] || "https://finance.yahoo.com/quote/" + encodeURIComponent(yahooSymbols[key] || key) + (liveQuote(key) ? "/" : "/history/");
 }
@@ -198,8 +199,13 @@ function refreshAges() {
   }
 }
 
+function regularQuoteLabel(quote) {
+  if (!finite(quote.sessionEnd)) return "常规时段报价";
+  return quote.time >= quote.sessionEnd - 60000 ? "正式收盘" : "常规盘中";
+}
+
 function quoteTime(quote) {
-  return easternTimestamp(quote.time, true);
+  return easternTimestamp(quote.time, true) + " · " + regularQuoteLabel(quote);
 }
 
 function renderQuote() {
@@ -213,9 +219,9 @@ function renderQuote() {
   const daily = marketChange("SPYM");
   const delta = latest - before;
   highlight("spym-move", finite(daily) ? percentage(daily) + (finite(delta) ? "（" + signed(delta, 2) + "）" : "") : "—", daily);
-  const stage = quote && finite(quote.sessionEnd) && quote.time >= quote.sessionEnd - 60000 ? "收盘" : "报价";
+  const stage = quote ? regularQuoteLabel(quote) : "";
   htmlText("spym-date", quote ? easternTimestamp(quote.time) + " · " + stage
-    : point ? point[0] + " 美东收盘" : "暂无报价");
+    : point ? point[0] + " 美东正式收盘" : "暂无报价");
   setAge(byId("spym-age"), quote?.date ?? point?.[0], quote?.time);
   htmlText("spym-prev", decimal(before));
   htmlText("spym-open", decimal(quote ? quote.open : point?.[2]));
@@ -250,16 +256,23 @@ function spymDrawdown() {
 function renderContext() {
   const {value} = spymDrawdown();
   highlight("spym-drawdown", percentage(value), value);
-  const breadth = state.context.BREADTH50?.rows || [];
-  const current = last(breadth);
-  const move = current?.[1] - breadth.at(-6)?.[1];
-  htmlText("breadth50-value", finite(current?.[1]) ? decimal(current[1]) + "%" : "—");
-  highlight("breadth50-move", finite(move) ? "5 日 " + percentPoints(move) : "", move);
-  htmlText("breadth50-date", current ? shortDate(current[0]) : "");
-
+  for (const size of [50, 200]) {
+    const data = state.context["BREADTH" + size];
+    const rows = data?.rows || [];
+    const current = last(rows);
+    htmlText("breadth" + size + "-value", finite(current?.[1]) ? decimal(current[1]) + "%" : "—");
+    htmlText("breadth" + size + "-date", current ? shortDate(current[0]) + " 美东" : "");
+    if (size !== 50) continue;
+    const move = current?.[1] - rows.at(-6)?.[1];
+    highlight("breadth50-move", finite(move) ? "5 日 " + percentPoints(move) : "", move);
+    setAge(byId("breadth-age"), current?.[0], Date.parse(data?.timestamp));
+    spark("breadth-spark", rows, "标普 500 · 站上 50 日线", n => decimal(n) + "%", "var(--chart-line)");
+  }
   const term = last(state.context.VIXTERM?.rows || []);
-  htmlText("vix-term-value", decimal(term?.[1], 3));
-  htmlText("vix-term-date", term ? shortDate(term[0]) + " 收盘" : "");
+  const valueRatio = term?.[1];
+  const structure = !finite(valueRatio) ? "" : Math.abs(valueRatio - 1) <= .005 ? "近持平" : valueRatio > 1 ? "倒挂" : "远月较高";
+  htmlText("vix-term-value", decimal(valueRatio, 3));
+  htmlText("vix-term-date", term ? shortDate(term[0]) + " 收盘 · " + structure : "");
 }
 
 let contextRequestedAt = -Infinity;
@@ -272,7 +285,7 @@ async function refreshContext(force) {
     const response = await fetch(api + "/api/market?scope=context", {cache: "no-store", signal: AbortSignal.timeout(25000)});
     return response.ok ? (await response.json()).context : null;
   })().catch(() => null);
-  for (const key of ["DRAWDOWN", "BREADTH50", "VIXTERM"]) {
+  for (const key of ["DRAWDOWN", "BREADTH50", "BREADTH200", "VIXTERM"]) {
     const next = values?.[key];
     const saved = state.context[key];
     const end = last(next?.rows || []);
@@ -401,10 +414,12 @@ function showSpymPoint() {
 
 function renderChart() {
   const quote = liveQuote("SPYM");
-  const rows = withDailyQuote(historical("SPYM").rows, quote);
+  const trend = trendReading(trendHistory.get("SPYM"), quote);
+  const adjusted = trend.rows.length > 0;
+  const rows = adjusted ? trend.rows : withDailyQuote(historical("SPYM").rows, quote);
   const intraday = state.range === "day";
   const sessions = state.range === "5";
-  const active = intraday ? quote?.bars || [] : sessions ? mergedFiveDayRows("SPYM", quote) : monthRows(rows);
+  const active = intraday ? quote?.bars || [] : sessions ? mergedFiveDayRows("SPYM", quote) : trendRange(rows, state.range);
   const candleButton = document.querySelector('[data-mode="candle"]');
   const loading = sessions && fiveDayRequests.has("SPYM");
   candleButton.disabled = !loading && !active.some(hasOHLC);
@@ -414,14 +429,26 @@ function renderChart() {
     document.querySelector('[data-mode="line"]').setAttribute("aria-pressed", "true");
   }
   const base = intraday && quote ? previousClose("SPYM", quote) : null;
+  const daily = !intraday && !sessions;
+  byId("spym-trend-switches").hidden = !daily || !adjusted;
+  const price = value => finite(value) ? "$" + decimal(value) : "—";
+  renderTrendValues(byId("spym-trend-values"), trend, mainTrendWindows, price);
+  if (byId("history").open) renderTrendValues(byId("history-trend-values"), trend, trendWindows, price);
+  const trendDate = trend.closedOn ? (trend.time ? easternTimestamp(trend.time, true) + " 报价" : trend.closedOn + " 美东收盘")
+    + " · 均线截至 " + trend.closedOn : "等待复权日线";
+  htmlText("spym-trend-state", "趋势 · " + trendState(trend));
+  htmlText("spym-trend-date", trendDate);
+  htmlText("history-trend-note", trendDate + "。按完整交易日计算 SMA。乖离率为同口径价格 ÷ 均线 − 1。");
   htmlText("chart-unit", intraday ? "美东时间 · " + (finite(base) ? "颜色对比前收，虚线为前收" : "颜色对比前一观测值")
     : sessions ? "美东时间 · 最近 5 个交易日 · 5 分钟"
-    : "USD · 未复权日线 · 当日点位随报价更新");
+    : adjusted ? "USD · 分红和拆股复权 · 日线 SMA"
+    : "USD · 未复权日线快照" + (active.length ? " · " + active[0][0] + " – " + active.at(-1)[0] : ""));
   htmlText("chart-empty", sessions ? (loading ? "正在读取 5 日分时…" : "5 日分时暂不可用。")
     : intraday ? "分时数据暂不可用，可查看日线。" : "此区间暂无行情。");
   spymChart.plot = drawPlot(byId("price-chart"), active, {
     candle: state.mode === "candle", base, sessions,
-    history: intraday || sessions ? active : rows,
+    history: daily ? rows : active,
+    overlays: daily && adjusted ? trendOverlays(trend, active, state.mode === "candle") : [],
   });
   byId("chart-empty").hidden = Boolean(spymChart.plot);
   showSpymPoint();
@@ -519,6 +546,10 @@ function renderSignals() {
   setAge(byId("vix-age"), vixLive?.date ?? last(vix.rows)?.[0], vixLive?.time);
   spark("vix-spark", withQuote(vix.rows, vixLive), "VIX · 点", n => decimal(n) + " 点", "var(--down)");
 
+  const vixClosed = historical("VIX").rows;
+  const vixBase = vixClosed.filter(row => row[0] < (vixLive?.date ?? last(vixClosed)?.[0])).at(-5)?.[1];
+  htmlText("vix-five", "5 日 " + signed(volatility - vixBase, 2, " 点"));
+
   const fear = series("FEAR");
   const mood = close(fear.rows);
   const fearMove = mood - (fear.previous ?? previous(fear.rows));
@@ -532,6 +563,9 @@ function renderSignals() {
   const fearPoints = finite(fearTime) ? withQuote(fear.rows, {date: last(fear.rows)?.[0], price: mood, time: fearTime}) : fear.rows;
   spark("fear-spark", fearPoints, "恐贪 · 0–100", n => decimal(n, 1) + " 分", "var(--down)");
 
+  htmlText("fear-changes", "5 日 " + signed(mood - fear.rows.at(-6)?.[1], 1, " 点")
+    + " · 20 日 " + signed(mood - fear.rows.at(-21)?.[1], 1, " 点"));
+
   const rsp = series("RSP");
   const spy = series("SPY");
   const spyByDate = new Map(spy.rows.map(row => [row[0], row[1]]));
@@ -542,21 +576,21 @@ function renderSignals() {
   const liveRatio = matched ? {...rspLive, price: rspLive.price / spyLive.price, time: Math.min(rspLive.time, spyLive.time)} : null;
   const before = matched ? previousClose("RSP", rspLive) / previousClose("SPY", spyLive) : null;
   const breadth = matched ? pct(liveRatio.price, before) : pct(close(ratio), previous(ratio));
-  highlight("breadth-value", percentage(breadth), breadth);
-  chip("breadth-band", !finite(breadth) ? "暂无数据" : breadth > 0 ? "等权跑赢" : breadth < 0 ? "等权落后" : "相对持平");
-  if (matched) htmlText("breadth-meta", quoteTime(liveRatio) + " · 比率日变动");
-  else markMeta("breadth-meta", {rows: ratio}, "比率日变动");
-  setAge(byId("breadth-age"), liveRatio?.date ?? last(ratio)?.[0], liveRatio?.time);
-  spark("breadth-spark", withQuote(ratio, liveRatio), "RSP / SPY · 价格比", n => decimal(n, 4), "var(--chart-line)");
+  highlight("breadth-ratio", percentage(breadth), breadth);
+  htmlText("breadth-ratio-date", matched ? shortDate(liveRatio.date) + " 美东" : last(ratio) ? shortDate(last(ratio)[0]) + " 收盘" : "");
   metricList("breadth-rows", ["RSP", "SPY", "IWM"], liveRatio?.date ?? last(ratio)?.[0]);
 
   const credit = series("OAS");
   const spread = close(credit.rows) * 100;
   const widening = (close(credit.rows) - previous(credit.rows)) * 100;
-  const recent = spread - credit.rows.at(-5)?.[1] * 100;
+  const recent = spread - credit.rows.at(-6)?.[1] * 100;
+  const monthly = spread - credit.rows.at(-21)?.[1] * 100;
+  const ig = last(series("IGOAS").rows);
+  htmlText("ig-credit-value", ig ? decimal(ig[1] * 100, 0) + " bp" : "—");
+  htmlText("ig-credit-date", ig ? shortDate(ig[0]) : "");
   htmlText("credit-value", decimal(spread, 0));
   chip("credit-band", !finite(widening) ? "暂无变化" : widening > .5 ? "利差扩大" : widening < -.5 ? "利差收窄" : "利差持平", widening > .5 ? "warm" : "");
-  markMeta("credit-meta", credit, finite(recent) ? "近 5 点 " + signed(recent, 0, " bp") : "");
+  markMeta("credit-meta", credit, "5 日 " + signed(recent, 0, " bp") + " · 20 日 " + signed(monthly, 0, " bp"));
   setAge(byId("credit-age"), last(credit.rows)?.[0]);
   const creditFallback = byId("credit-fallback");
   creditFallback.textContent = observationFallback("OAS", last(credit.rows)?.[0]);
@@ -613,7 +647,19 @@ function renderStatus() {
   status.hidden = status.textContent === "";
 }
 
+let lastTrendSnapshot;
+
 function render() {
+  if (state.data?.trend?.SPYM !== lastTrendSnapshot) {
+    lastTrendSnapshot = state.data?.trend?.SPYM;
+    setTrendHistory("SPYM", lastTrendSnapshot);
+  }
+  for (const [key, data] of Object.entries(state.data?.breadth ?? {})) {
+    const known = state.context[key];
+    const current = last(known?.rows || [])?.[0] ?? "";
+    const saved = last(data.rows)?.[0] ?? "";
+    if (saved > current || (saved === current && Date.parse(data.timestamp) > Date.parse(known?.timestamp))) state.context[key] = data;
+  }
   renderStatus();
   renderQuote();
   renderSignals();
@@ -695,7 +741,7 @@ async function refresh(forceContext = false) {
       Object.assign(state.sourceChecks, checks);
       render();
     });
-    requests.push(refreshContext(forceContext));
+    requests.push(refreshContext(forceContext), fetchTrendHistory("SPYM", forceContext).then(renderChart));
     if (state.range === "5") requests.push(refreshFiveDayChart());
     await Promise.all(requests);
     if (state.range === "month") await refreshSpymHistory();
@@ -719,6 +765,8 @@ for (const type of ["range", "mode"]) {
   }
 }
 const chart = byId("price-chart");
+initTrendSwitches(byId("spym-trend-switches"), mainTrendWindows, renderChart);
+initTrendSwitches(byId("history-trend-switches"), trendWindows, renderChart);
 
 bindPlot(chart, spymChart, showSpymPoint);
 new ResizeObserver(() => renderChart()).observe(chart);
@@ -750,7 +798,10 @@ theme.addEventListener("click", () => {
 });
 
 for (const button of document.querySelectorAll("[data-dialog]")) {
-  button.addEventListener("click", () => byId(button.dataset.dialog).showModal());
+  button.addEventListener("click", () => {
+    byId(button.dataset.dialog).showModal();
+    if (button.dataset.dialog === "history") renderChart();
+  });
 }
 
 const refreshButton = byId("refresh");

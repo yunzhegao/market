@@ -38,7 +38,12 @@ function mergeCryptoResearch(data) {
   if (data.filings?.rows && !(researchState.filings.time>data.filings.time)) researchState.filings = {
     time:data.filings.time,rows:{...researchState.filings.rows,...data.filings.rows}
   };
-  researchState.watchTrends = {...researchState.watchTrends,...data.watchTrends};
+  for (const [symbol,rows] of Object.entries(data.watchTrends ?? {})) {
+    if (!Array.isArray(rows) || rows.length<2) continue;
+    const previous = researchState.watchTrends[symbol];
+    if (!previous || rows.at(-1)[0]>previous.at(-1)[0] ||
+      (rows.at(-1)[0]===previous.at(-1)[0] && rows.length>=previous.length)) researchState.watchTrends[symbol] = rows;
+  }
 }
 
 function saveCryptoResearch() {
@@ -47,13 +52,6 @@ function saveCryptoResearch() {
   )});
 }
 
-function spark(values) {
-  const numbers = values.filter(fnum);
-  if (numbers.length<2) return "";
-  const low = Math.min(...numbers), span = Math.max(...numbers)-low || 1;
-  const points = numbers.map((v,i)=>(i? "L":"M")+(1+i*74/(numbers.length-1)).toFixed(1)+","+(22-(v-low)*20/span).toFixed(1));
-  return '<span class="crypto-mini-line '+tone(numbers.at(-1)-numbers[0])+'"><svg viewBox="0 0 76 25" aria-hidden="true"><path d="'+points.join("")+'"/></svg></span>';
-}
 function stableSupplyDelta(rows,days) {
   const [time,value] = rows.at(-1);
   const old = rows.findLast(([stamp])=>stamp<=time-days*researchFeed.day);
@@ -68,9 +66,38 @@ function fundDailyFlow(symbol) {
 }
 function watchSpark(symbol) {
   const chart = cryptoState.charts[chartKey(symbol,1440)];
-  const values = chart?.rows?.filter(row=>row[0]+dailyMs<=Date.now()).slice(-8).map(([,close])=>close)
-    ?? researchState.watchTrends[symbol]?.map(([,close])=>close);
-  return values?.length>=2 ? spark(values) : "—";
+  const daily = (chart?.rows ?? []).filter(([time])=>time+dailyMs<=Date.now()).map(([time,close])=>[time+dailyMs,close]);
+  const points = [daily,researchState.watchTrends[symbol] ?? []].filter(rows=>rows.length>=2)
+    .sort((a,b)=>b.at(-1)[0]-a.at(-1)[0] || b.length-a.length)[0];
+  const rows = points?.filter(([time])=>time>=points.at(-1)[0]-7*dailyMs).slice(-8);
+  if (!rows || rows.length<2) return "—";
+  const [,first] = rows[0], [,last] = rows.at(-1);
+  const label = rows.length+" 个日值 · "+marketDate(rows[0][0])+" – "+marketDate(rows.at(-1)[0])+" UTC";
+  return '<span class="crypto-table-trend" role="img" title="'+esc(label)+'" aria-label="'+esc(label)+'">'
+    +marketSpark(rows.map(([,close])=>close),tone(last-first))+'</span>';
+}
+
+function metricTrend(rows,label,format) {
+  if (rows.length<2) return "";
+  const detail = label+" · "+marketDate(rows[0][0])+" – "+marketDate(rows.at(-1)[0])+" · "+format(rows[0][1])+" → "+format(rows.at(-1)[1]);
+  return '<div class="crypto-signal-trend" role="img" title="'+esc(detail)+'" aria-label="'+esc(detail)+'">'
+    +marketSpark(rows.map(([,value])=>value),"")+'<span>'+esc(label)+'</span></div>';
+}
+
+function flowTrend(asset,rows) {
+  const points = rows.slice(-20).filter(row=>fnum(row.total) && fnum(row.time));
+  if (points.length<2) return "";
+  const top = Math.max(0,...points.map(row=>row.total)), bottom = Math.min(0,...points.map(row=>row.total));
+  const y = value=>top>bottom ? 2+24*(top-value)/(top-bottom) : 14;
+  const base = y(0), step = 160/points.length;
+  const label = asset+" 最近 "+points.length+" 个披露日净流入";
+  const bars = points.map(({time,total},i)=>{
+    const priceY = y(total);
+    return '<rect class="'+tone(total)+'" x="'+(i*step+step*.125).toFixed(2)+'" y="'+Math.min(base,priceY).toFixed(2)+'" width="'
+      +(step*.75).toFixed(2)+'" height="'+Math.max(.65,Math.abs(priceY-base)).toFixed(2)+'"><title>'+marketDate(time)+" "+moneyMove(total)+'</title></rect>';
+  }).join("");
+  return '<div class="crypto-signal-trend crypto-flow-trend"><svg viewBox="0 0 160 28" preserveAspectRatio="none" role="img" aria-label="'+esc(label)
+    +'"><line x1="0" x2="160" y1="'+base+'" y2="'+base+'"/>'+bars+'</svg><span>'+esc(label)+'</span></div>';
 }
 
 function shortStat(label,value,detail="",move) {
@@ -111,8 +138,9 @@ function renderResearchSignals() {
     .filter(row=>fnum(row?.day) && row.time>=Date.now()-6*3600000);
   const breadthNode = by("crypto-breadth");
   const above = fnum(breadth?.above) && breadth.count>0;
-  breadthNode.innerHTML = (available.length ? cryptoMetric("24 小时上涨币种",available.filter(row=>row.day>0).length+" / "+available.length) : "")
+  breadthNode.innerHTML = (available.length ? cryptoMetric("24 小时上涨 · 非稳定币",available.filter(row=>row.day>0).length+" / "+available.length) : "")
     +(above ? cryptoMetric("站上 50 日线",breadth.above+" / "+breadth.count) : "");
+  breadthNode.title = "样本来自主要加密资产覆盖清单。24 小时涨跌只统计最近 6 小时内有报价的非稳定币。";
   breadthNode.hidden = !breadthNode.innerHTML;
 
   const historical = dominanceWindow(metrics.btcDominance?.rows ?? []);
@@ -131,6 +159,7 @@ function renderResearchSignals() {
   const latest = last ?? eth;
   by("crypto-flows").innerHTML = latest
     ? shortStat((last?"BTC":"ETH")+" 最近披露日净流入",moneyMove(latest.total),marketDate(latest.time)+" · 美元",latest.total)
+      +flowTrend(last?"BTC":"ETH",last?btc:ethFlow.rows)
       +'<dl class="crypto-metric-list">'+totals.filter(([,value])=>fnum(value)).map(([days,value])=>cryptoMetric("BTC "+days+" 日累计",moneyMove(value),value)).join("")
       +(last && eth ? cryptoMetric("ETH 最近一日",moneyMove(eth.total),eth.total) : "")+'</dl>'
     : '<p class="metric-meta">暂无已披露资金流</p>';
@@ -156,6 +185,7 @@ function renderLeverage() {
   const interest = fnum(btc?.interest) ? cryptoMetric("BTC 未平仓",cryptoMoney(btc.interest)) : "";
   const basis = fnum(future?.premium) ? cryptoMetric("BTC 期货基差",pctMove(future.premium,3)) : "";
   by("crypto-perps").innerHTML = (primary>=0 ? shortStat(primaryLabel+" 永续资金费率 · 8 小时",pctMove(rates[primary],4),timeAt(primaryRow.time)+" 北京") : "")
+    +metricTrend(researchState.metrics.btcOpenInterest?.rows ?? [],"BTC 永续未平仓 · 日值",value=>fmt(value,0)+" BTC")
     +(interest || secondary || basis ? '<dl class="crypto-metric-list">'+interest+secondary+basis+'</dl>' : "")
     +(primary<0 && !interest && !basis ? '<p class="metric-meta">暂无衍生品报价</p>' : "");
   const rows = [["BTC",btc],["ETH",eth]].filter(([,row])=>row);
@@ -197,12 +227,8 @@ function renderCryptoTape() {
     const move = quote?.previous>0 && quote.price>0 ? (quote.price/quote.previous-1)*100 : null;
     return [label,assetPrice(quote?.price),pctMove(move),quote?.time,move];
   });
-  const btc = cryptoState.quotes.BTC, eth = cryptoState.quotes.ETH;
-  const relative = fnum(btc?.day) && fnum(eth?.day) && Math.abs(btc.time-eth.time)<=15*60000 && eth.day>-100
-    ? ((1+btc.day/100)/(1+eth.day/100)-1)*100 : null;
   const treasuryValue = treasury?.value;
-  tiles.push(["美国 10 年期国债",pctValue(treasuryValue),treasury ? (treasury.move == null ? "" : plus(treasury.move,0)+" bp · ")+treasury.date : "—",null,treasury?.move],
-    ["BTC / ETH",btc?.price>0 && eth?.price>0 && Math.abs(btc.time-eth.time)<=15*60000 ? fmt(btc.price/eth.price) : "—",pctMove(relative),Math.min(btc?.time,eth?.time),relative]);
+  tiles.push(["美国 10 年期国债",pctValue(treasuryValue),treasury ? (treasury.move == null ? "" : plus(treasury.move,0)+" bp · ")+treasury.date : "—",null,treasury?.move]);
   by("crypto-tape").innerHTML = tiles.map(([label,value,change,time,move])=>'<div title="'+esc(dualTime(time))+'"><small>'
     +esc(label)+'</small><strong>'+esc(value)+'</strong><small class="'+tone(move)+'">'+esc(change)+'</small></div>').join("");
 }
@@ -211,16 +237,19 @@ let filingsLoading = false;
 let filingsChecked = 0;
 function renderCryptoFilings() {
   const {rows} = researchState.filings;
-  by("crypto-company-table").innerHTML = '<thead><tr><th scope="col">公司</th><th scope="col">最新单季收入</th><th scope="col">同比</th><th scope="col">财季截至</th><th scope="col">财年摊薄 EPS</th></tr></thead><tbody>'
-    +[...cryptoEquities].map(symbol=>{
+  const available = [...cryptoEquities].filter(symbol=>fnum(rows[symbol]?.revenue) || fnum(rows[symbol]?.annualEPS));
+  const table = by("crypto-company-table");
+  table.hidden = !available.length;
+  table.innerHTML = available.length ? '<thead><tr><th scope="col">公司</th><th scope="col">最新单季收入</th><th scope="col">同比</th><th scope="col">财季截至</th><th scope="col">财年摊薄 EPS</th></tr></thead><tbody>'
+    +available.map(symbol=>{
       const row = rows[symbol];
       const filing = Number.isSafeInteger(row?.cik) ? "https://www.sec.gov/edgar/browse/?CIK="+row.cik : "https://www.sec.gov/edgar/search/#/q="+symbol;
       return '<tr><th scope="row"><a class="crypto-source" href="'+filing+'" target="_blank" rel="noopener noreferrer">'+symbol+'</a></th>'
         +'<td>'+cryptoMoney(row?.revenue)+'</td><td class="'+tone(row?.revenueChange)+'">'+pctMove(row?.revenueChange)+'</td>'
         +'<td>'+esc(row?.revenueDate ?? "—")+'</td><td title="'+esc(row?.annualEPSDate ?? "—")+'">'+fmt(row?.annualEPS)+'</td></tr>';
-    }).join("")+'</tbody>';
-  by("crypto-company-status").textContent = filingsLoading ? "正在更新 SEC 财报…" : Object.keys(rows).length
-    ? "SEC EDGAR · 最新披露单季 GAAP 收入，日期按各公司财年。" : "等待 SEC 财报，可点击代码查看发行人披露。";
+    }).join("")+'</tbody>' : "";
+  by("crypto-company-status").textContent = filingsLoading ? "正在更新 SEC 财报…" : available.length
+    ? "SEC EDGAR · 最新披露单季 GAAP 收入，日期按各公司财年。" : "暂无可用的 SEC 财报。";
 }
 
 async function refreshCryptoFilings(force=false) {
@@ -241,19 +270,24 @@ async function refreshCryptoFilings(force=false) {
 function renderCryptoChain() {
   const data = researchState.metrics;
   const cap = data.CapRealUSD, supply = data.SplyCur;
-  const realized = cap?.time===supply?.time && supply?.value>0 ? {time:cap.time,value:cap.value/supply.value} : null;
-  const dormant = data.SplyActPct1yr ? {time:data.SplyActPct1yr.time,value:(1-data.SplyActPct1yr.value)*100} : null;
+  const supplyByDate = new Map(supply?.rows ?? (supply?[[supply.time,supply.value]]:[]));
+  const matching = (cap?.rows ?? (cap?[[cap.time,cap.value]]:[])).findLast(([time,value])=>value>0 && supplyByDate.get(time)>0);
+  const realized = matching ? {time:matching[0],value:matching[1]/supplyByDate.get(matching[0])} : null;
+  const averages = dailyIndicators("BTC"), quote = cryptoState.quotes.BTC;
+  const multiple = averagePriceRatio(quote,averages?.long,averages?.time);
+  const ratio = fnum(multiple) ? {time:quote.time,value:multiple} : null;
   const rows = [
-    ["MVRV",data.CapMVRVCur,value=>fmt(value,2)],["已实现价格",realized,cryptoMoney],
-    ["1 年未移动供应",dormant,pctValue],["长期持有者供应",data.longTermHolders,value=>compactUSD.format(value)+" BTC","Glassnode"],
-    ["BTC 交易所余额",data.exchangeBalance,value=>fmt(value,0)+" BTC","Glassnode"],
-    ["BTC 交易所日净流量",data.exchangeFlow,value=>plus(value,0)+" BTC","Glassnode"],
-    ["日交易手续费",data.FeeTotNtv,value=>fmt(value,3)+" BTC"],["下一块费率",data.chainFees,value=>fmt(value,0)+" sat/vB","mempool.space"],
-    ["日活跃地址",data.AdrActCnt,value=>fmt(value,0)],["日交易笔数",data.TxCnt,value=>fmt(value,0)],
-    ["ETH 活跃质押供应",data.stakingETH,value=>compactUSD.format(value)+" ETH"],
+    ["MVRV",data.CapMVRVCur,value=>fmt(value,2)],["BTC 已实现价格",realized,value=>"$"+assetPrice(value)],
+    ["BTC 价格 / MA200",ratio,value=>fmt(value,2)+"×",averages?.source ? "CoinPaprika 现价 / "+averages.source+" 日收盘均线" : ""],
+    ["长期持有者供应",data.longTermHolders,value=>compactUSD.format(value)+" BTC","Glassnode"],
+    ["BTC 交易所日净流量",data.exchangeFlow,value=>plus(value,0)+" BTC","Glassnode · 正值为净流入，负值为净流出"],
+    ["日活跃地址",data.AdrActCnt,value=>fmt(value,0)],
   ];
   const available = rows.filter(([,row])=>fnum(row?.value) && fnum(row.time));
   by("crypto-chain-section").hidden = !available.length;
+  const trend = by("crypto-mvrv-trend");
+  trend.innerHTML = metricTrend(data.CapMVRVCur?.rows ?? [],"MVRV · 近 30 日 · Coin Metrics",value=>fmt(value,2));
+  trend.hidden = !trend.innerHTML;
   by("crypto-chain").innerHTML = available.map(([name,row,format,source="Coin Metrics"])=>'<div title="'+esc(source)+'"><dt>'+esc(name)+'</dt><dd>'
     +esc(format(row.value))+'</dd><small>'+esc(marketDate(row.time)+" UTC")+'</small></div>').join("");
 }

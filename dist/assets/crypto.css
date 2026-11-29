@@ -3,6 +3,8 @@
   --accent-hover:#d97507;
   --on-accent:#211407;
   --crypto-accent-text:#a04a00;
+  --crypto-ma-short:#6f95bc;
+  --crypto-ma-long:var(--muted);
 }
 :root[data-page="crypto"][data-theme="dark"] {--crypto-accent-text:#ffae55}
 [data-page="crypto"] :is(.text-button,.crypto-source) {color:var(--crypto-accent-text)}
@@ -20,6 +22,11 @@
 .crypto-quote .chart-panel {display:block;flex:none;margin-top:auto}
 .crypto-quote .chart-controls {flex-wrap:wrap}
 .crypto-quote .chart {height:clamp(140px,22dvh,205px);min-height:0}
+.crypto-quote .chart svg path[stroke="var(--crypto-ma-long)"] {stroke-dasharray:5 3}
+.crypto-ma-legend {display:flex;flex-wrap:wrap;justify-content:center;gap:.25rem .65rem;color:var(--muted);font-size:.65rem}
+.crypto-ma-legend span {display:inline-flex;align-items:center;gap:.25rem}
+.crypto-ma-legend i {width:.75rem;border-top:2px solid var(--series-color)}
+.crypto-ma-legend i[style*="--crypto-ma-long"] {border-top-style:dashed}
 .crypto-signals {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1fr 1fr;gap:.6rem}
 .crypto-signals .metric-meta {white-space:normal}
 .crypto-signals .card-header {flex-wrap:wrap}
@@ -40,16 +47,25 @@
 .crypto-dominance-spark svg {width:100%;min-width:0;height:22px}
 .crypto-dominance-spark span {white-space:nowrap}
 .crypto-dominance-spark path {fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.crypto-signal-trend {display:grid;gap:.06rem;margin-top:.2rem;color:var(--muted);font-size:.64rem}
+.crypto-signal-trend .market-mini,.crypto-table .market-mini {display:block}
+.crypto-signal-trend .market-mini {height:23px}
+.crypto-flow-trend svg {width:100%;height:24px}
+.crypto-flow-trend line {stroke:var(--line);vector-effect:non-scaling-stroke}
+.crypto-flow-trend rect {fill:currentColor}
 .crypto-table th {font-weight:600}
 .crypto-table tbody th {color:var(--ink)}
 .crypto-table .crypto-group th {color:var(--muted);padding-top:.62rem;text-align:left}
 .crypto-table tbody th small {display:block;color:var(--muted);font-size:.67rem;font-weight:400}
 .crypto-table td small {margin-top:.08rem}
+.crypto-table-trend {display:block;min-width:46px}
+.crypto-security-trend {min-width:3.1rem}
 .crypto-watch-dialog {width:min(94vw,35rem)}
 .crypto-watch-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
 .crypto-watch-options label {display:flex;align-items:flex-start;gap:.28rem;min-width:0;font-size:.77rem}
 .crypto-watch-options input {accent-color:var(--accent)}
 .crypto-section {margin-block:.65rem}
+.crypto-research-panels {margin-top:.65rem}
 .crypto-side {display:grid;min-width:0;gap:.6rem}
 .crypto-tools input[type="search"] {width:min(45vw,17rem)}
 .crypto-tools input[type="checkbox"] {accent-color:var(--accent)}
@@ -60,11 +76,6 @@
 .crypto-stable-tape {grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .crypto-stable-tape dd {white-space:nowrap}
 .crypto-stable-tape dd span {font-weight:550;font-size:.74rem}
-.crypto-mini-line {display:inline-block;width:76px;height:25px;vertical-align:middle}
-.crypto-mini-line svg {width:100%;height:100%;overflow:visible}
-.crypto-mini-line path {fill:none;stroke:var(--accent);stroke-width:1.65px;vector-effect:non-scaling-stroke}
-.crypto-mini-line.up path {stroke:var(--up)}
-.crypto-mini-line.down path {stroke:var(--down)}
 .crypto-subtable {width:100%;border-collapse:collapse;font-size:.73rem;font-variant-numeric:tabular-nums}
 .crypto-subtable :is(td,th) {padding:.28rem .2rem;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
 .crypto-subtable th:first-child {text-align:left}
@@ -76,12 +87,14 @@
 .crypto-matrix td[data-correlation="negative"] {background:color-mix(in srgb,var(--down) var(--strength),transparent)}
 .crypto-matrix small {font-size:.64rem}
 .crypto-cross > summary {font-size:.9rem;font-weight:700}
+.crypto-cross[open] > summary {margin-bottom:.4rem}
 .crypto-cross .work-note:empty {display:none}
 .crypto-cross-options {margin-top:.55rem}
 .crypto-cross-options .chart-controls {flex-wrap:wrap;margin-left:0}
 .crypto-cross-options h3 {font-size:.88rem}
 .crypto-cross-chart {height:190px}
-.crypto-chain {grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+.crypto-chain {grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.crypto-chain-trend .market-mini {height:40px}
 .crypto-holding-meta {display:flex;flex-wrap:wrap;gap:.25rem .95rem;margin:.35rem 0}
 .crypto-price-date {color:var(--muted);font-size:.65rem}
 .crypto-subtable th small {display:block}

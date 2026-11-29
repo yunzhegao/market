@@ -409,3 +409,20 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 #crypto-stress-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
 #crypto-stress-target-drop {width:4.5rem}
 @media (max-width:500px) {.crypto-stress-fields {grid-template-columns:1fr}}
+
+.real-risk-stack {margin-bottom:.65rem}
+.real-risk-stack .risk-overview {margin-top:.42rem}
+.real-risk-stack .risk-overview dt {color:var(--muted);font-size:.74rem}
+.real-risk-stack .risk-overview dd {font-size:clamp(.95rem,1.5vw,1.2rem)}
+.real-risk-stack .risk-controls {margin:.42rem 0}
+.real-risk-stack .risk-controls input {width:6rem}
+#real-budget-exposure {width:9rem}
+#real-risk-chart {height:clamp(140px,22dvh,230px)}
+#broker-history[aria-labelledby] {margin-bottom:.6rem}
+
+.target-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr));align-items:end;gap:.4rem;margin:.5rem 0}
+.target-fields label {display:grid;gap:.22rem;font-size:.76rem;color:var(--muted);min-width:0}
+.target-fields :is(input,select) {width:100%;min-width:0}
+.target-fields button {justify-self:start}
+#target-table td:last-child {white-space:nowrap}
+#generate-target-trades {margin-top:.42rem}

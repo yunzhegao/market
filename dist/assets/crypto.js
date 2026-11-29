@@ -18,6 +18,7 @@ const compactUSD = new Intl.NumberFormat("zh-CN",{notation:"compact",maximumFrac
 const cryptoIntervals = {1:5,7:60,30:1440,90:1440,365:1440};
 const chartRequests = new Map();
 const lastChartCheck = new Map();
+const dailyIndicatorCache = new WeakMap();
 let cryptoUpdating = false;
 let cryptoAttempted = false;
 let lastCryptoCheck = 0;
@@ -39,6 +40,10 @@ function mergeCryptoData(data) {
   for (const [key,chart] of Object.entries(data.charts ?? {})) {
     if (!Array.isArray(chart?.rows) || !chart.rows.length) continue;
     const previous = cryptoState.charts[key];
+    if (key.endsWith("/1440")) {
+      cryptoState.charts[key] = marketFeed.mergeDailyChart(previous,chart);
+      continue;
+    }
     if (!previous || previous.rows.at(-1)[0]<chart.rows.at(-1)[0]
       || (previous.rows.at(-1)[0]===chart.rows.at(-1)[0] && previous.fetchedAt<=chart.fetchedAt && previous.rows.length<=chart.rows.length)) {
       cryptoState.charts[key] = chart;
@@ -84,22 +89,23 @@ function drawCryptoTables() {
       +assetPrice(row.price)+'</td>'+moveCell(row.day)+'<td>'+watchSpark(symbol)+'</td>'+moveCell(row.week)+moveCell(row.month)
       +'<td>'+cryptoMoney(row.cap)+'</td><td>'+cryptoMoney(row.volume)+'</td>'+moveCell(row.drawdown);
   });
-  by("crypto-securities-rows").innerHTML = marketRows(marketFeed.securities.filter(matches),5,([symbol,name])=>{
+  by("crypto-securities-rows").innerHTML = marketRows(marketFeed.securities.filter(matches),6,([symbol,name])=>{
     const row = cryptoState.securities[symbol] ?? {};
     const move = row.previous>0 && row.price>0 ? (row.price/row.previous-1)*100 : null;
     const flow = fundDailyFlow(symbol);
     const stamp = fnum(row.time) ? timeAt(row.time,"America/New_York") : "—";
-    const session = sessionNames[row.session] ?? (row.source==="public-snapshot" ? "行情快照" : "");
+    const session = quoteSessionLabel(row) || (row.source==="public-snapshot" ? "行情快照" : "");
     return '<th scope="row"><a class="crypto-source" href="https://finance.yahoo.com/quote/'+symbol+'/" target="_blank" rel="noopener noreferrer">'+symbol
       +'</a><small>'+esc(name)+'</small></th><td>'+assetPrice(row.price)+'</td>'+moveCell(move)
+      +'<td class="crypto-security-trend" title="Yahoo Finance · 最近可用报价时段">'+marketSpark(row.spark,tone(move))+'</td>'
       +'<td title="'+esc(fnum(row.time)?quoteStamp(row,session || undefined):"")+'">'+esc(stamp)+(session?'<small>'+esc(session)+'</small>':"")
-      +'</td><td class="'+tone(flow?.total)+'" title="'+esc(marketDate(flow?.time))+'">'+moneyMove(flow?.total)+'</td>';
+      +'</td><td class="'+tone(flow?.total)+'">'+moneyMove(flow?.total)+(flow?'<small>'+marketDate(flow.time)+'</small>':"")+'</td>';
   });
   if (!by("crypto-watch-rows").innerHTML) {
     const stableMatch = query && marketFeed.coins.some(row=>cryptoStable.has(row[0]) && matches(row));
     by("crypto-watch-rows").innerHTML = '<tr><td colspan="9">'+(stableMatch?"稳定币报价见上方行情栏":"没有匹配的加密资产")+'</td></tr>';
   }
-  if (!by("crypto-securities-rows").innerHTML) by("crypto-securities-rows").innerHTML = '<tr><td colspan="5">没有匹配的证券</td></tr>';
+  if (!by("crypto-securities-rows").innerHTML) by("crypto-securities-rows").innerHTML = '<tr><td colspan="6">没有匹配的证券</td></tr>';
   const fundFees = {IBIT:.25,FBTC:.25,BITB:.20,ETHA:.25,FETH:.25};
   by("crypto-fund-costs").innerHTML = '<thead><tr><th scope="col">基金</th><th scope="col">年费</th><th scope="col">资产规模</th><th scope="col">规模日期</th></tr></thead><tbody>'
     +Object.entries(fundFees).map(([symbol,fee])=>{
@@ -116,21 +122,67 @@ function drawCryptoTables() {
     : hasApi ? "Yahoo Finance · 暂无可用证券报价" : "等待随站快照或行情接口";
 }
 
-function dailyStats(asset) {
+function dailyIndicators(asset) {
   const chart = cryptoState.charts[chartKey(asset,1440)];
-  const rows = (chart?.rows ?? []).filter(row=>row[0]+dailyMs<=Date.now()).slice(-31);
-  if (rows.length<31 || rows.some((row,i)=>i>0 && row[0]-rows[i-1][0]!==dailyMs)) return null;
-  const returns = rows.slice(1).map((row,i)=>Math.log(row[1]/rows[i][1]));
-  const mean = returns.reduce((sum,value)=>sum+value,0)/returns.length;
-  const variance = returns.reduce((sum,value)=>sum+(value-mean)**2,0)/(returns.length-1);
-  return {average:rows.slice(1).reduce((sum,row)=>sum+row[1],0)/30,
-    volatility:Math.sqrt(variance*365)*100,time:rows.at(-1)[0],source:chart.source};
+  if (!chart) return null;
+  const today = Math.floor(Date.now()/dailyMs)*dailyMs;
+  const cached = dailyIndicatorCache.get(chart);
+  if (cached?.today===today) return cached;
+  const rows = chart.rows.filter(([time])=>time+dailyMs<=Date.now());
+  let groupStart = 0, shortSum = 0, longSum = 0;
+  const averages = rows.map(([time,close],i)=>{
+    if (i>0 && time-rows[i-1][0]!==dailyMs) {
+      groupStart = i;
+      shortSum = 0;
+      longSum = 0;
+    }
+    shortSum += close;
+    longSum += close;
+    const count = i-groupStart+1;
+    if (count>30) shortSum -= rows[i-30][1];
+    if (count>200) longSum -= rows[i-200][1];
+    return [time+dailyMs,count>=30?shortSum/30:null,count>=200?longSum/200:null];
+  });
+  let volatility = null;
+  if (rows.length-groupStart>=31) {
+    const sample = rows.slice(-31);
+    const returns = sample.slice(1).map((row,i)=>Math.log(row[1]/sample[i][1]));
+    const mean = returns.reduce((sum,value)=>sum+value,0)/returns.length;
+    const variance = returns.reduce((sum,value)=>sum+(value-mean)**2,0)/(returns.length-1);
+    volatility = Math.sqrt(variance*365)*100;
+  }
+  const [,short,long] = averages.at(-1) ?? [];
+  const result = {today,averages,short,long,volatility,time:rows.at(-1)?.[0],source:chart.source};
+  dailyIndicatorCache.set(chart,result);
+  return result;
+}
+
+const averageSeries = [
+  {label:"MA30",color:"var(--crypto-ma-short)",column:1},
+  {label:"MA200",color:"var(--crypto-ma-long)",column:2}
+];
+function movingAverageOverlays(asset,rows,interval) {
+  const averages = dailyIndicators(asset)?.averages ?? [];
+  let index = 0;
+  const aligned = rows.map(([time])=>{
+    const knownAt = Math.min(Date.now(),time+interval*60000);
+    while (index<averages.length && averages[index][0]<=knownAt) index++;
+    const latest = averages[index-1];
+    return latest && knownAt-latest[0]<dailyMs ? latest : [];
+  });
+  return averageSeries.map(({label,color,column})=>({label,color,values:aligned.map(row=>row[column])}))
+    .filter(({values})=>values.some((value,index)=>fnum(value) && fnum(values[index+1])));
+}
+
+function averagePriceRatio(quote,average,date) {
+  const age = quote?.time-(date+dailyMs);
+  return quote?.price>0 && average>0 && age>=0 && age<=2*dailyMs ? quote.price/average : null;
 }
 
 function drawCryptoSignals() {
   const {asset} = cryptoView;
   const coin = cryptoState.quotes[asset];
-  const stats = dailyStats(asset);
+  const stats = dailyIndicators(asset);
   by("crypto-price-title").textContent = asset+" / USD";
   by("crypto-price").textContent = coin ? "$"+assetPrice(coin.price) : "—";
   paintMove(by("crypto-move"),coin?.day);
@@ -138,10 +190,16 @@ function drawCryptoSignals() {
   by("crypto-price-meta").title = "CoinPaprika 现货报价 · 24 小时交易";
   by("crypto-volume").textContent = cryptoMoney(coin?.volume);
   paintMove(by("crypto-ath"),coin?.drawdown);
-  by("crypto-average").textContent = stats ? "$"+assetPrice(stats.average) : "—";
+  for (const [id,average,days] of [["crypto-average",stats?.short,30],["crypto-average-200",stats?.long,200]]) {
+    const field = by(id);
+    field.textContent = fnum(average) ? "$"+assetPrice(average) : "—";
+    field.title = fnum(average) ? stats.source+" · "+marketDate(stats.time)+" UTC 收盘" : "需要 "+days+" 个连续完整 UTC 日收盘价";
+    const ratio = averagePriceRatio(coin,average,stats?.time);
+    paintMove(by(id+"-gap"),fnum(ratio)?(ratio-1)*100:null);
+  }
   const vol = by("crypto-volatility");
-  vol.textContent = stats ? pctValue(stats.volatility,1) : "—";
-  vol.title = "最近 30 个完整日收益率，按 365 日年化"+(stats ? " · "+stats.source+" · "+marketDate(stats.time)+" UTC" : "");
+  vol.textContent = pctValue(stats?.volatility,1);
+  vol.title = "最近 30 个完整日收益率，按 365 日年化"+(fnum(stats?.volatility) ? " · "+stats.source+" · "+marketDate(stats.time)+" UTC" : "");
   const dvol = researchState.metrics["dvol"+asset];
   const implied = by("crypto-dvol");
   implied.textContent = pctValue(dvol?.rows.at(-1)?.[1],1);
@@ -195,6 +253,8 @@ function drawCryptoChart() {
   const pending = chartRequests.has(key);
   const last = data?.rows.at(-1)?.[0];
   const rows = (data?.rows ?? []).filter(row=>row[0]>last-range*dailyMs);
+  const legend = by("crypto-ma-legend");
+  legend.hidden = true;
   target.hidden = rows.length<2;
   if (target.hidden) {
     by("crypto-chart-status").textContent = pending ? "正在获取 "+asset+" 行情…" : "当前区间暂无 "+asset+" 行情。";
@@ -204,8 +264,15 @@ function drawCryptoChart() {
     return;
   }
   const label = at=>briefTime(at);
+  const overlays = movingAverageOverlays(asset,rows,interval);
+  if (overlays.length) {
+    legend.innerHTML = [{label:asset,color:"var(--chart-line)"},...overlays].map(({label,color})=>
+      '<span><i style="--series-color:'+color+'"></i>'+label+'</span>').join("");
+    legend.hidden = false;
+  }
   cryptoView.plot = drawMarketPlot(target,rows,{
     candle:mode==="candle",candleSlot:interval*60000,quietCursor:true,axisWidth:66,
+    overlays,
     axisFormat:value=>assetPrice(value),axisLabel:row=>range===1?label(row[0]).slice(-5):label(row[0]).slice(0,5),
     pointLabel:row=>label(row[0])+" UTC",comparison:(row,previous)=> mode==="candle" ? row[2] : previous?.[1],
     breakLine:(previous,row)=>row[0]-previous[0]>interval*60000,
@@ -260,6 +327,7 @@ function requestCryptoChart(asset,interval,force=false) {
     chartRequests.delete(key);
     drawCryptoSignals();
     drawCryptoChart();
+    if (asset==="BTC" && interval===1440) renderCryptoChain();
   });
   chartRequests.set(key,task);
   return task;
@@ -284,8 +352,7 @@ async function refreshResearch(force) {
     ];
     if (force || Date.now()-lastHistoryCheck>60*60000) {
       lastHistoryCheck = Date.now();
-      tasks.push(update(requestMarket("crypto-cross"),cross=>({cross})),
-        update(requestMarket("crypto-breadth"),breadth=>({breadth,watchTrends:breadth.trends})));
+      tasks.push(update(requestMarket("crypto-cross"),cross=>({cross})), refreshWatchTrends());
     }
     if (by("crypto-company-disclosure").open) tasks.push(refreshCryptoFilings(force));
     await Promise.allSettled(tasks);
@@ -297,6 +364,18 @@ async function refreshResearch(force) {
     renderCryptoCross();
   })().finally(()=>{researchRefresh=null;});
   return researchRefresh;
+}
+
+async function refreshWatchTrends() {
+  try {
+    const breadth = await requestMarket("crypto-breadth");
+    mergeCryptoResearch({breadth,watchTrends:breadth.trends});
+  } catch {}
+  const missing = [...watchableCoins].filter(symbol=>{
+    const rows = researchState.watchTrends[symbol];
+    return !(rows?.length>=7) || Date.now()-rows.at(-1)[0]>2*dailyMs;
+  });
+  if (missing.length) mergeCryptoResearch({watchTrends:await marketFeed.watchHistory(missing)});
 }
 
 async function refreshCrypto(force=false) {

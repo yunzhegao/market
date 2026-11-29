@@ -8,21 +8,23 @@
   <title>个人投资组合分析 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=crypto-1">
+  <link rel="stylesheet" href="./assets/workspace.css?v=decision-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=crypto-1"></script>
-  <script defer src="./assets/workspace.js?v=risk-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=decision-1"></script>
+  <script defer src="./assets/workspace.js?v=decision-1"></script>
   <script defer src="./assets/allocation.js?v=crypto-1"></script>
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
-  <script defer src="./assets/portfolio-etf.js?v=crypto-1"></script>
+  <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
   <script defer src="./assets/performance-model.js?v=risk-1"></script>
   <script defer src="./assets/portfolio-performance.js?v=statement-performance-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=crypto-1"></script>
-  <script defer src="./assets/portfolio-journal.js?v=crypto-1"></script>
-  <script defer src="./assets/portfolio.js?v=crypto-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-targets.js"></script>
+  <script defer src="./assets/portfolio-real-risk.js"></script>
+  <script defer src="./assets/portfolio.js?v=decision-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -32,9 +34,9 @@
       <div class="header-start">
         <span class="site-name">市场观察</span>
         <nav class="site-nav" aria-label="网站导航">
-          <a href="./framework.html">观察框架</a>
           <a href="./world.html">环球市场</a>
           <a href="./crypto.html">加密市场</a>
+          <a href="./framework.html">观察框架</a>
           <a href="./portfolio.html" aria-current="page">组合分析</a>
           <a href="./risk.html">绩效风控</a>
         </nav>
@@ -166,6 +168,7 @@
           </section>
           <section class="panel work-panel" aria-labelledby="holdings-title">
             <div class="section-line"><h2 id="holdings-title">合并持仓与变动贡献</h2><div class="page-tools"><label for="holdings-sort" class="visually-hidden">持仓排序</label><select id="holdings-sort"><option value="value">按市值</option><option value="impact">按变动贡献</option></select></div></div>
+            <p class="work-note">估值可采用常规盘中、正式收盘或盘后报价。换仓模拟中的成交价由你设定。</p>
             <div class="work-table-wrap"><table class="work-table" id="holdings-table"></table></div>
             <div id="account-total" class="account-totals"></div>
           </section>
@@ -177,9 +180,40 @@
           </section>
           <section class="panel work-panel" aria-labelledby="simulation-title">
             <div class="section-line"><h2 id="simulation-title">换仓模拟器</h2><div class="page-tools"><a class="text-button" id="view-simulated-risk" href="./risk.html?simulation=1" hidden>查看模拟后风险</a><button type="button" class="text-button" id="add-trade">添加操作</button></div></div>
+            <details class="work-method" id="trade-targets" open>
+              <summary>目标配置与调整进度</summary>
+              <form id="target-form" class="target-fields">
+                <label>账户 <select name="account" required></select></label>
+                <label>代码 <input name="symbol" type="text" maxlength="19" required autocomplete="off"></label>
+                <label>币种 <select name="currency" required></select></label>
+                <label>目标数量 <input name="quantity" type="number" min="0" step="any" required></label>
+                <label>假设成交价 <input name="price" type="number" min="0" step="any" placeholder="可留空"></label>
+                <label>费用 <input name="fee" type="number" min="0" step="any" placeholder="0"></label>
+                <label>新标的分类 <select name="classification"></select></label>
+                <label>个股行业 <select name="sector"></select></label>
+                <button type="submit" class="compact-button">保存目标</button>
+              </form>
+              <p class="work-note">目标按账户、代码和币种保存。完成率基于首次保存时的数量与当前实仓。可填零作为清仓目标。</p>
+              <div class="work-table-wrap"><table class="work-table" id="target-table"></table></div>
+              <div class="page-tools"><button type="button" class="text-button" id="generate-target-trades">按目标生成操作</button></div>
+              <p class="work-note" id="target-status" role="status"></p>
+            </details>
             <div id="trade-list"></div>
             <p id="simulation-error" class="work-error" role="status"></p>
+            <div class="page-tools risk-controls">
+              <label>比较行业 <select id="simulation-sector" aria-label="比较换仓前后的行业权重"></select></label>
+            </div>
             <div class="work-table-wrap"><table class="work-table" id="simulation-table"></table></div>
+            <details class="work-method" id="trade-funding" hidden open>
+              <summary>按券商账户和币种核对资金</summary>
+              <p class="work-note" id="trade-funding-status"></p>
+              <div class="work-table-wrap"><table class="work-table" id="trade-funding-table"></table></div>
+            </details>
+            <details class="work-method" id="simulation-stress" hidden>
+              <summary>换仓前后压力测试</summary>
+              <div class="work-table-wrap"><table class="work-table" id="simulation-stress-table"></table></div>
+              <p class="work-note"><a class="text-button" href="./risk.html#stress-title">查看情景及联合压力测试</a></p>
+            </details>
             <details class="work-method" id="simulation-risk" open hidden>
               <summary>换仓前后历史风险</summary>
               <p class="work-note">用操作前、后的参考市值权重回测整个组合，每期恢复各自目标权重，采用风险区间内双方共同有行情的连续日期。成交价格、费用和现金变化计入换仓后的起始权重。</p>

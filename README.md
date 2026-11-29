@@ -2,8 +2,10 @@
 
 ## 页面
 
-- `framework.html` — 回调观察框架和美股风险指标。旧首页 `index.html` 会跳转。
+- 首页 `index.html` 打开环球市场（`world.html`）。
 - `world.html` — 地图和分区表展示环球指数与股票持仓。地图按城市经纬度定位指数。悬停市场区域或选中圆点可查看当地指数和组合分析中的同一上市地持仓。陆地和交互边界使用 [Natural Earth](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/) 数据。行情接口为 `scope=world`（每批 8 个代码）。南非和埃及指数使用 Yahoo Finance；俄罗斯 MOEX 使用交易所日收盘，接口暂不可用时显示带日期的收盘快照。ADR 按证券代码自动识别。页面内置发行人确认的上市地，并缓存成功的核对结果。`scope=adr` 按代码查询 Citi 存托凭证目录，再用 OpenFIGI 的原股 ISIN 匹配上市市场。原市场详情分别列出原股和持有 ADR 的报价。
+- `crypto.html` — 加密市场行情、主要指标与相关证券。
+- `framework.html` — 回调观察框架和美股风险指标。
 - `portfolio.html` — 管理多账户持仓及现金，查看市值、行情贡献、每日净值和 ETF 穿透，并模拟换仓。环图可按账户比较，也可排除账面现金及现金替代。空白价格日期或当日日期使用 `scope=fx`，历史价格日期默认使用 Frankfurter 的参考值。手动汇率优先。
 - `risk.html` — 绩效风控。查看历史表现、基准、回撤预算、日与周相关性、集中度和可叠加的压力情景。「查看模拟后风险」会读取同一浏览器内的模拟操作。环球市场继续从同一份正式持仓读取股票及股票型 ETF。
 
@@ -39,9 +41,15 @@
 
 ## 回调观察框架
 
-页面打开、恢复可见或点击刷新时，请求当时可取到的最新公开报价。页面可见时每分钟请求一次。SPYM 盘中图默认展示常规时段的 1 分钟行情，支持分钟 K 线。5 日图展示最近五个交易日的 5 分钟盘中走势及 K 线，1 月图为日线并随报价更新当日点位。已有部署需更新 Worker 才能使用 5 日盘中接口。行情可能延迟。信用利差、国债收益率和恐贪按各来源发布频率更新。
+页面打开、恢复可见或点击刷新时请求行情。SPYM 分时和 5 日图分别使用常规时段的 1 分钟和 5 分钟行情。1 月、3 月、半年、1 年使用 Yahoo Finance 按分红和拆股复权的日线，按最近可核对的价格口径归一化。均线按完整交易日计算 SMA，历史图可独立切换折线、K 线及各条均线。常规盘中价格仅在复权数据已涵盖该交易日时用于实时乖离率，其余时间按最后一笔日收盘计算。行情明细可以查询其他有效行情代码。交易日不足的标的显示缺项。GitHub Actions 更新内置快照，实时查询由 Worker 的 `scope=trend&symbol=SPYM` 提供。
 
-SPYM 主卡的 52 周回撤以最新报价对比过去 364 天内的最高日收盘价，达到或超过该高点时显示 0%。广度卡使用 [DeanFi 的标普 500 成分股统计](https://github.com/DeanFinancials/deanfi-data/tree/main/advance-decline)，比较当前读数与五个交易日前的百分点变化。VIX / VIX3M 使用 [Cboe 指数收盘数据](https://www.cboe.com/tradable-products/vix/vix-historical-data)（FRED 可作同口径备用来源），仅对齐同一交易日。新版指标接口是 `/api/market?scope=context`，网页可见时每五分钟请求，SPYM 回撤会随主报价刷新。
+52 周回撤按最近价格与 52 周内最高日收盘价计算。市场广度主指标为标普 500 成分股站上 50 日线的比例，200 日比例由同一 [DeanFi 数据源](https://github.com/DeanFinancials/deanfi-data/tree/main/advance-decline)提供。辅助读数 RSP/SPY 使用相近日内报价或对齐的交易日收盘。VIX / VIX3M 使用同日收盘，距 1 不超过 0.005 标为近持平。高收益与投资级信用利差来自 FRED，变化按 5、20 个可用日读数计算。部署时同步更新 Worker 以获得新的指数广度及利差字段。
+
+## 目标持仓与实盘风险
+
+在组合分析的「换仓模拟器」按账户、标的和币种保存目标数量，允许零和分数数量。按目标生成模拟单时以手动操作后的数量为起点。资金按同一券商账户和交易币种净额核对，包含费用，现金替代卖出后方可补足资金。行业对比可选择行业，分别列出直接持有和已知 ETF 穿透。任意股票可以在持仓或模拟单中指定行业。目标只保存在当前浏览器，目标与模拟结果会随分析导出。持仓表按数据源标注盘中、收盘及盘后估值，假设成交价在模拟器中单独录入。
+
+在组合分析的「实际增长与流水」录入已核对的全组合期末净值、外部出入金并确认覆盖区间。实盘风险使用该区间内同币种、至少两条核对净值。每个出入金日都需要期末净值，异币种流水需要折合金额，按日末现金流假设剔除资金流，再把各期收益相乘。高点为核对日期中的指数高点。按当前资金折算的高点乘以一减实盘红线得到红线净值。同步情景中，可新增敞口为扣除现有情景损失之后的剩余损失预算除以冲击比例，下限为零。风险预算依据最新已核对净值，实盘红线和模拟参考上限分别设置。
 
 ## 在本机刷新行情
 
@@ -57,9 +65,9 @@ npm run dev
 
 ## 发布到 GitHub Pages
 
-「加密市场」通过 `crypto.html` 访问。现货报价、市值和市占率来自 CoinPaprika，恐贪指数来自 Alternative.me。BTC 和 ETH 的 K 线优先使用 Kraken，缺项时使用 Coinbase，均标注出处和 UTC 时间。加密相关证券沿用网站的 Yahoo Finance 行情接口。页面经 Worker 获取 ETF 资金流、稳定币、衍生品、链上指标及对齐后的跨资产历史。发布流程运行 `node scripts/update_crypto_data.mjs` 更新公开快照。Bybit 清算只统计页面当前连接期间收到的 BTC、ETH 永续推送。Glassnode 长期持有者供应及交易所余额、流量需要具备相应权限的 Worker 密钥 `MARKET_GLASSNODE_API_KEY`。观察列表和含加密现货的组合保存在当前浏览器，可通过组合备份迁移。
+「加密市场」通过 `crypto.html` 访问。现货报价、市值和市占率来自 CoinPaprika，恐贪指数来自 Alternative.me。BTC 和 ETH 的 K 线优先使用 Kraken，缺项时使用 Coinbase，均标注出处和 UTC 时间。加密相关证券沿用网站的 Yahoo Finance 行情接口。页面经 Worker 获取 ETF 资金流、稳定币、衍生品、链上指标及对齐后的跨资产历史。发布流程运行 `node scripts/update_crypto_data.mjs` 更新公开快照。Bybit 清算只统计页面当前连接期间收到的 BTC、ETH 永续推送。Glassnode 长期持有者供应及交易所日净流量需要具备相应权限的 Worker 密钥 `MARKET_GLASSNODE_API_KEY`。观察列表和含加密现货的组合保存在当前浏览器，可通过组合备份迁移。
 
-比特币市占比走势使用最近 30 日内已有的快照。发布时可通过 GitHub Actions 密钥 `MARKET_CMC_API_KEY` 请求 CoinMarketCap 历史日值，数据会注明来源。
+比特币市占比走势使用最近 30 日内已有的快照。发布时可通过 GitHub Actions 密钥 `MARKET_CMC_API_KEY` 请求 CoinMarketCap 历史日值，数据会注明来源。MA30 和 MA200 分别使用 30 和 200 个连续的完整 UTC 日收盘价。杠杆卡的未平仓走势使用 Bybit BTCUSDT 永续日值，单位为 BTC。链上估值使用 Coin Metrics，长期持有者供应及交易所日净流量使用可用的 Glassnode 数据。
 
 把源码放在 GitHub 仓库的 `main` 分支，并在 **Settings → Pages → Source** 选择 **GitHub Actions**。项目页面也可以放在普通的仓库子路径里。
 

@@ -3,12 +3,14 @@
 const indicatorDefinitions = {
   DRAWDOWN: ["SPYM · 52 周回撤", "用最新报价除以前 52 周内的最高日收盘价。达到或超过这个收盘高点时，回撤为 0%。", "%"],
   BREADTH50: ["标普 500 · 站上 50 日均线的比例", "DeanFi 统计收盘价站上各自 50 日均线的标普 500 成分股比例。盘中读数以数据源最近一批更新为准。", "%"],
+  BREADTH200: ["标普 500 · 站上 200 日均线的比例", "DeanFi 统计价格站上各自 200 日均线的标普 500 成分股比例。", "%"],
   VIXTERM: ["VIX / VIX3M · 波动率期限结构", "Cboe 同一交易日的 VIX 收盘值除以 VIX3M 收盘值。高于 1 表示 30 天隐含波动率高于 3 个月。", "倍"],
   SPYM: ["SPYM · 标普 500 ETF", "道富发行的 ETF，跟踪市值加权的标普 500 指数。", "USD"],
   VIX: ["VIX 波动率", "由标普 500 指数期权价格推算未来 30 天的预期波动率。数值上升表示隐含波动率抬高。", "点"],
   FEAR: ["CNN 恐惧与贪婪指数", "综合股票动量、波动率等七项市场指标。分数越低，市场情绪越偏恐惧。", "分"],
   BREADTH: ["市场广度 · RSP / SPY", "用等权重标普 500 ETF 除以市值加权标普 500 ETF 的价格。比率上升表示等权相对跑赢。", "比率"],
   OAS: ["美国高收益债信用利差", "美国高收益公司债相对于基准国债曲线的期权调整后利差。100 个基点等于 1 个百分点。", "bp"],
+  IGOAS: ["美国投资级公司债信用利差", "ICE BofA 投资级公司债相对于基准国债曲线的期权调整后利差。", "bp"],
   RSP: ["RSP · 标普 500 等权 ETF", "跟踪标普 500 等权指数，成分股在定期再平衡时采用相同权重。", "USD"],
   SPY: ["SPY · 标普 500 ETF", "跟踪市值加权的标普 500 指数，反映美国大盘股的整体表现。", "USD"],
   IWM: ["IWM · 罗素 2000 ETF", "跟踪罗素 2000 指数，用来观察美国小盘股。", "USD"],
@@ -21,8 +23,9 @@ const indicatorDefinitions = {
   GOLD: ["黄金期货 · COMEX", "黄金期货连续合约报价，单位为美元／金衡盎司，换月可能影响价格序列。", "USD"],
   WTI: ["WTI 原油期货", "西得州中质原油期货连续合约报价，单位为美元／桶，换月可能影响价格序列。", "USD"],
 };
-const contextKeys = new Set(["DRAWDOWN", "BREADTH50", "VIXTERM"]);
-const observationKeys = new Set(["FEAR", "OAS", "DGS10", ...contextKeys]);
+const isBreadthAverage = key => key === "BREADTH50" || key === "BREADTH200";
+const contextKeys = new Set(["DRAWDOWN", "BREADTH50", "BREADTH200", "VIXTERM"]);
+const observationKeys = new Set(["FEAR", "OAS", "IGOAS", "DGS10", ...contextKeys]);
 const detailDialog = byId("indicator-detail");
 const detailChart = byId("indicator-chart");
 const detailView = {key: null, range: "month", mode: "line", plot: null, selected: null, controller: null};
@@ -30,15 +33,21 @@ const rangeButtons = [...detailDialog.querySelectorAll("[data-detail-range]")];
 const modeButtons = [...detailDialog.querySelectorAll("[data-detail-mode]")];
 const keyTip = byId("indicator-tip");
 
+function indicatorDefinition(key) {
+  return Object.hasOwn(indicatorDefinitions,key) ? indicatorDefinitions[key]
+    : [key + " · 日线趋势", "采用按拆股和分红复权的日线。乖离率以最近已收盘的同口径价格计算。",
+      trendHistory.get(key)?.currency ?? ""];
+}
+
 function detailValue(key, value) {
   if (!finite(value)) return "—";
-  const [, , unit] = indicatorDefinitions[key];
+  const [, , unit] = indicatorDefinition(key);
   if (unit === "比率") return decimal(value, 4);
   if (unit === "倍") return decimal(value, 3) + " 倍";
   if (unit === "USD") return "$" + decimal(value);
   if (unit === "%") return decimal(value) + "%";
   if (unit === "bp") return decimal(value * 100, 0) + " bp";
-  return decimal(value, key === "FEAR" ? 1 : 2) + " " + unit;
+  return [decimal(value, key === "FEAR" ? 1 : 2), unit].filter(Boolean).join(" ");
 }
 
 function ratioRows(left, right) {
@@ -86,9 +95,9 @@ function contextModel(key) {
   const data = state.context[key];
   const rows = data?.rows || [];
   const [date, value] = last(rows) || [];
-  const before = key === "BREADTH50" ? rows.at(-6)?.[1] : previous(rows);
+  const before = isBreadthAverage(key) ? rows.at(-6)?.[1] : previous(rows);
   return {rows, bars: [], before, value, move: value - before, date,
-    time: key === "BREADTH50" ? Date.parse(data?.timestamp) : null};
+    time: isBreadthAverage(key) ? Date.parse(data?.timestamp) : null};
 }
 
 function detailModel(key, returned) {
@@ -129,17 +138,17 @@ function detailModel(key, returned) {
 }
 
 function moveLabel(key, move) {
-  if (key === "BREADTH50") return finite(move) ? "5 日 " + percentPoints(move) : "—";
+  if (isBreadthAverage(key)) return finite(move) ? "5 日 " + percentPoints(move) : "—";
   if (key === "VIXTERM") return signed(move, 3);
   if (key === "DRAWDOWN") return "";
   if (key === "VIX" || key === "FEAR") return signed(move, key === "VIX" ? 2 : 1, " 点");
-  if (key === "OAS" || key === "DGS10") return signed(move, 0, " bp");
+  if (["OAS", "IGOAS", "DGS10"].includes(key)) return signed(move, 0, " bp");
   return percentage(move);
 }
 
 function modelTime(key, model) {
   if (!model.date) return "暂无观测时间";
-  if (key === "BREADTH50") return model.date + " 美东交易日";
+  if (isBreadthAverage(key)) return model.date + " 美东交易日";
   if (key === "VIXTERM") return model.date + " 美东收盘";
   if (finite(model.time)) return easternTimestamp(model.time);
   return model.date + (observationKeys.has(key) ? " 观测值" : "");
@@ -149,7 +158,7 @@ function sourceLinks(key) {
   if (key === "DRAWDOWN") return state.context.DRAWDOWN?.source === "nasdaq"
     ? [["Nasdaq · SPYM 历史行情", "https://www.nasdaq.com/market-activity/etf/spym/historical"]]
     : [["Yahoo Finance · SPYM 历史行情", "https://finance.yahoo.com/quote/SPYM/history/"]];
-  if (key === "BREADTH50") return [
+  if (isBreadthAverage(key)) return [
     ["DeanFi · 历史数据", "https://github.com/DeanFinancials/deanfi-data/blob/main/advance-decline/ma_percentage_historical.json"],
     ["StockCharts · 指标说明", "https://chartschool.stockcharts.com/table-of-contents/market-indicators/percent-above-moving-average"],
   ];
@@ -166,17 +175,17 @@ function sourceLinks(key) {
     ["标普 500 成分股热力图", "https://finviz.com/map.ashx?t=sec"],
   ];
   if (key === "FEAR") return [["CNN 恐惧与贪婪指数", sourceUrls.cnn]];
-  if (key === "OAS" || key === "DGS10") return [["FRED 原始数据", sourceURL(key)]];
+  if (["OAS", "IGOAS", "DGS10"].includes(key)) return [["FRED 原始数据", sourceURL(key)]];
   if (key === "VIX") return [["Cboe VIX 指数", sourceUrls.cboe], ["VIX 行情", sourceURL(key)]];
   return [[key + " 源网站", sourceURL(key)]];
 }
 
 function renderDetailStats(key, model) {
-  const {quote, before, rows} = model;
-  const [, value, open, high, low] = last(rows) || [];
+  const {quote, before, rows, date, value} = model;
+  const [, , open, high, low] = last(rows) || [];
   const stats = [];
-  if (finite(before)) stats.push([key === "BREADTH50" ? "5 个交易日前" : observationKeys.has(key) ? "上一读数" : "前一收盘", detailValue(key, before)]);
-  if (key === "BREADTH50" && finite(model.time)) stats.push(["来源更新时间", easternTimestamp(model.time)]);
+  if (finite(before)) stats.push([isBreadthAverage(key) ? "5 个交易日前" : observationKeys.has(key) ? "上一读数" : "前一收盘", detailValue(key, before)]);
+  if (isBreadthAverage(key) && finite(model.time)) stats.push(["来源更新时间", easternTimestamp(model.time)]);
   if (key === "DRAWDOWN" && model.high) {
     stats.push(["52 周收盘高点", "$" + decimal(model.high[1]) + " · " + model.high[0]]);
     stats.push(["用于计算的价格", "$" + decimal(model.price)]);
@@ -190,7 +199,13 @@ function renderDetailStats(key, model) {
   const bounds = quote ? [quote.low, quote.high] : [low, high];
   if (bounds.every(finite)) stats.push(["区间低 / 高", bounds.map(x => detailValue(key, x)).join(" / ")]);
   if (key === "BREADTH") stats.push(["比率日变动", moveLabel(key, model.move)]);
-  if (key === "OAS" && rows.length >= 5) stats.push(["近 5 个观测点", signed((value - rows.at(-5)[1]) * 100, 0, " bp")]);
+  if (["OAS","IGOAS","FEAR","VIX"].includes(key)) {
+    const [factor,unit] = ["OAS","IGOAS"].includes(key) ? [100," bp"] : [1," 点"];
+    for (const size of key === "VIX" ? [5] : [5, 20]) {
+      const earlier = rows.filter(row => row[0] < date).at(-size)?.[1];
+      if (finite(earlier)) stats.push([size + " 日变化", signed((value - earlier) * factor, factor === 100 ? 0 : 2, unit)]);
+    }
+  }
   const target = byId("indicator-stats");
   target.hidden = !stats.length;
   target.replaceChildren(...stats.map(([label, amount]) => {
@@ -211,8 +226,14 @@ function detailPoint() {
 function renderDetail() {
   if (!detailDialog.open) return;
   const {key, range, returned} = detailView;
-  const [title, description, unit] = indicatorDefinitions[key];
+  const [title, description, unit] = indicatorDefinition(key);
+  const generic = !Object.hasOwn(indicatorDefinitions,key);
   const model = detailModel(key, returned);
+  if (generic) {
+    const rows = trendHistory.get(key)?.rows ?? [];
+    const end = last(rows);
+    Object.assign(model, {rows, date:end?.[0], value:end?.[1], before:previous(rows), move:pct(end?.[1],previous(rows))});
+  }
   htmlText("indicator-title", title);
   htmlText("indicator-description", description);
   htmlText("indicator-value", detailValue(key, model.value));
@@ -229,27 +250,40 @@ function renderDetail() {
   const loadingFiveDays = sessions && fiveDayRequests.has(key);
   const live = model.quote ?? (key === "BREADTH" && finite(model.time)
     ? {date: model.date, price: model.value, time: model.time, bars: model.bars} : null);
-  const dailyRows = observed ? model.rows : withDailyQuote(model.rows, live);
+  const supportsTrend = !observed && key !== "BREADTH";
+  const reading = supportsTrend ? trendReading(trendHistory.get(key), live) : null;
+  const adjusted = Boolean(reading?.rows.length);
+  const intraday = range === "day" || range === "5";
+  byId("indicator-trend").hidden = !supportsTrend;
+  byId("indicator-trend-switches").hidden = intraday || !adjusted;
+  if (supportsTrend) {
+    renderTrendValues(byId("indicator-trend-values"), reading, trendWindows, value => detailValue(key, value));
+    htmlText("indicator-trend-note", adjusted ? trendState(reading) + " · 价格 " + reading.date + (reading.time ? " 报价" : " 收盘")
+      + " · 均线截至 " + reading.closedOn : "复权日线暂不可用");
+  }
+  const dailyRows = adjusted ? reading.rows : observed ? model.rows : withDailyQuote(model.rows, live);
   const active = range === "day" ? model.bars : sessions ? mergedFiveDayRows(key, live)
-    : range === "5" ? dailyRows.slice(-5) : monthRows(dailyRows);
+    : range === "5" ? dailyRows.slice(-5) : trendRange(dailyRows, range);
   const canCandle = active.some(hasOHLC);
   if (!canCandle && !loadingFiveDays) detailView.mode = "line";
   for (const button of rangeButtons) {
-    button.hidden = button.dataset.detailRange === "day" && observationKeys.has(key);
+    const period = button.dataset.detailRange;
+    button.hidden = ((period === "day" || period === "5") && generic) || (period === "day" && observed) || (["quarter","half","year"].includes(period) && !supportsTrend);
     button.disabled = button.dataset.detailRange === "day" && !model.bars.length;
     button.setAttribute("aria-pressed", String(button.dataset.detailRange === range));
   }
   byId("detail-mode-group").hidden = !canCandle;
   for (const button of modeButtons) button.setAttribute("aria-pressed", String(button.dataset.detailMode === detailView.mode));
   const base = range === "day" && !observed ? model.before : null;
-  const dailyLabel = observationKeys.has(key) ? "观测日" : "美东交易日";
+  const dailyLabel = observationKeys.has(key) ? "观测日" : generic ? "交易所当地交易日" : "美东交易日";
   detailView.plot = drawPlot(detailChart, active, {candle: detailView.mode === "candle", base, dailyLabel, sessions,
     dayOffset: sessionOffset(key), history: range === "day" || sessions ? active : dailyRows, axisWidth: unit === "比率" ? 49 : 45,
+    overlays: adjusted && !intraday ? trendOverlays(reading, active, detailView.mode === "candle") : [],
     axisFormat: value => decimal(unit === "bp" ? value * 100 : value, unit === "比率" ? 4 : unit === "bp" || unit === "分" ? 0 : 2)});
   const format = unit === "比率" ? "RSP / SPY 价格比" : key === "GOLD" ? "USD／金衡盎司" : key === "WTI" ? "USD／桶" : unit;
   const period = key === "DRAWDOWN" ? "日线回撤 · 当前点随 SPYM 更新"
     : key === "VIXTERM" ? "同日收盘" : range === "day" ? "美东分时" + (finite(model.interval) ? " · " + model.interval + " 分钟" : "")
-    : sessions ? "最近 5 个交易日 · 5 分钟" : observed ? "日度观测" : "日线 · 当日点位随报价更新";
+    : sessions ? "最近 5 个交易日 · 5 分钟" : observed ? "日度观测" : adjusted ? "分红和拆股复权 · 日线 SMA" : "未复权日线";
   htmlText("indicator-legend", period + " · " + format + (finite(base) ? " · 颜色对比前收，虚线为前收" : " · 颜色对比前一观测值"));
   htmlText("indicator-empty", detailView.loading || loadingFiveDays ? "正在请求图表数据…"
     : sessions ? "5 日分时暂不可用。" : "这个区间暂无可用数据。");
@@ -270,12 +304,21 @@ async function openDetail(key) {
   hideTip();
   detailView.controller?.abort();
   const controller = new AbortController();
+  const generic = !Object.hasOwn(indicatorDefinitions,key);
   const available = detailModel(key).bars.length > 0;
   Object.assign(detailView, {key, mode: "line", range: available ? "day" : "month", selected: null, returned: null,
     controller, loading: canFetchMarket && !contextKeys.has(key), manuallyChangedRange: false});
   detailDialog.showModal();
   renderDetail();
   if (!canFetchMarket || contextKeys.has(key)) return;
+  if (!observationKeys.has(key) && key !== "BREADTH") {
+    const trend = fetchTrendHistory(key).then(() => {
+      if (controller.signal.aborted) return;
+      if (generic) detailView.loading = false;
+      renderDetail();
+    });
+    if (generic) return trend;
+  }
   try {
     const response = await fetch(api + "/api/market?scope=detail&key=" + encodeURIComponent(key), {
       cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(23000)]),
@@ -312,6 +355,19 @@ async function refreshDetailChart() {
   }
 }
 
+initTrendSwitches(byId("indicator-trend-switches"), trendWindows, () => {renderChart(); renderDetail();});
+byId("trend-lookup").addEventListener("submit", event => {
+  event.preventDefault();
+  const symbol = event.target.elements.symbol.value.trim().toUpperCase();
+  const status = byId("trend-lookup-status");
+  if (!/^\^?[A-Z0-9][A-Z0-9.=^\-]{0,18}$/.test(symbol) || observationKeys.has(symbol) || symbol === "BREADTH") {
+    status.textContent = "请输入有效的市场行情代码。";
+    return;
+  }
+  status.textContent = "";
+  byId("history").close();
+  openDetail(symbol);
+});
 document.addEventListener("market-refreshed", refreshDetailChart);
 for (const button of rangeButtons) {
   button.addEventListener("click", () => {

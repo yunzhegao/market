@@ -7,6 +7,15 @@ const fmt = (value, digits = 2) => fnum(value) ? value.toLocaleString("en-US", {
 const tone = value => value > 0 ? "up" : value < 0 ? "down" : "";
 const plus = (value, digits = 2) => fnum(value) ? (value > 0 ? "+" : "") + fmt(value, digits) : "—";
 const pctText = value => fnum(value) ? plus(value) + "%" : "—";
+function marketSpark(values,direction) {
+  const data=Array.isArray(values)?values.filter(fnum):[];
+  if (data.length<2) return '<span class="market-mini-empty"></span>';
+  const low=Math.min(...data), scale=Math.max(Math.max(...data)-low,.000001);
+  const points=data.map((n,i)=>(i*56/(data.length-1)).toFixed(1)+","+(15-(n-low)*12/scale).toFixed(1)).join(" ");
+  return '<svg viewBox="0 0 56 18" preserveAspectRatio="none" aria-hidden="true" class="market-mini '+direction
+    +'"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="1.15" vector-effect="non-scaling-stroke"/></svg>';
+}
+
 const storageKeys = {portfolio:"market-observation-portfolio-v1", theme:"market-monitor-theme"};
 const configured = window.MARKET_LIVE_CONFIG?.apiBase?.replace(/\/$/, "");
 const endpoint = configured || ".";
@@ -70,14 +79,18 @@ async function latestMarketQuotes(symbols) {
   return Object.fromEntries(results.flatMap(result=>result.status==="fulfilled"?result.value:[]));
 }
 
-const sessionNames = {pre:"盘前",regular:"盘中/收盘",post:"盘后"};
+const sessionNames = {pre:"盘前",regular:"常规盘中",close:"正式收盘",post:"盘后"};
+function quoteSessionLabel(quote) {
+  if (quote.session === "regular" && fnum(quote.sessionEnd) && Math.abs(quote.time - quote.sessionEnd) <= 60000) return sessionNames.close;
+  return sessionNames[quote.session] ?? "";
+}
 const marketZoneLabel = zone => ({"America/New_York":"美东","Asia/Singapore":"新加坡","Asia/Hong_Kong":"香港",
   "Asia/Shanghai":"中国内地","Asia/Tokyo":"日本","Europe/London":"伦敦","America/Toronto":"多伦多"})[zone] || zone;
 function quoteStamp(quote, session) {
   if (quote.observationDate) return [quote.observationDate,session ?? "当地收盘"].filter(Boolean).join(" · ");
   const zone = quote.timezone || "UTC";
   const time = timeAt(quote.time,zone) + " " + marketZoneLabel(zone);
-  const detail = session ?? [sessionNames[quote.session],quote.delayMinutes ? "延迟 "+quote.delayMinutes+" 分钟" : ""].filter(Boolean).join(" · ");
+  const detail = session ?? [quoteSessionLabel(quote),quote.delayMinutes ? "延迟 "+quote.delayMinutes+" 分钟" : ""].filter(Boolean).join(" · ");
   return [time,detail].filter(Boolean).join(" · ");
 }
 

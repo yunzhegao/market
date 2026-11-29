@@ -81,12 +81,12 @@ function renderRiskOverview(data) {
     ["最大回撤",performancePercent(drawdown?.decline)],
     ["当前回撤",performancePercent(drawdown?.current)],
     ["年化波动率",performancePercent(risk?.volatility)],
-    ["剩余回撤预算",budget?performancePp(budget.remaining):"—"],
+    ["距模拟参考上限",budget?performancePp(budget.remaining):"—"],
   ];
   by("risk-overview").innerHTML = metrics.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+value+'</dd></div>').join("");
   by("risk-overview-period").textContent = last ? result.rows[0].date+" – "+last.date+" · "+(scenario?"模拟换仓":performanceProvenance(result)) : "暂无可用历史区间";
   by("drawdown-distance").textContent = !budget ? "以所选风险区间内的收益高点为基准。"
-    : budget.remaining<=0 ? "当前回撤已触及或超过上限。" : "从当前估算净值再下跌约 "+performancePercent(budget.furtherLoss)+" 即触及上限。";
+    : budget.remaining<=0 ? "模拟回撤已触及或超过参考上限。" : "从当前估算净值再下跌约 "+performancePercent(budget.furtherLoss)+" 即触及模拟参考上限。";
   const bar = by("drawdown-progress"), limit = analysisDrawdownLimit();
   bar.hidden = !budget || limit===0;
   if (!bar.hidden) bar.value = Math.min(100,-drawdown.current/limit*100);
@@ -133,7 +133,7 @@ function renderCryptoStress(before=simulationAnalysis?.before,after=simulationAn
   const amount = value => fnum(value) ? fmt(value)+" "+portfolio.base : "—";
   by("crypto-stress-summary").innerHTML = [
     ["配置金额",amount(values.allocation)],["假设损失",amount(values.loss)],
-    ["组合跌幅",pctText(values.impact)],["占 "+fmt(limit,0)+"% 回撤上限",fnum(values.budget)?fmt(values.budget,1)+"%":"—"]
+    ["组合跌幅",pctText(values.impact)],["占 "+fmt(limit,0)+"% 模拟参考上限",fnum(values.budget)?fmt(values.budget,1)+"%":"—"]
   ].map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join("");
 
   const select = by("crypto-stress-target"), selected = select.value;
@@ -201,8 +201,8 @@ function renderJointStress() {
   by("joint-stress-result").textContent = notes.join(" · ") || (result ? "持仓估值不全，无法计算联合冲击。" : "勾选要同时施加的情景。各类价格冲击与外币冲击按乘积合并。");
 }
 
-function updateSimulationAnalysis(before,after,beforeConcentration,afterConcentration,stress,errors) {
-  simulationAnalysis = {before,after,beforeConcentration,afterConcentration,stress,errors};
+function updateSimulationAnalysis(before,after,beforeConcentration,afterConcentration,stress,errors,funding) {
+  simulationAnalysis = {before,after,beforeConcentration,afterConcentration,stress,errors,funding};
   if (by("simulation-risk")) by("simulation-risk").hidden = !after;
   if (by("view-simulated-risk")) by("view-simulated-risk").hidden = !after || demo;
   if (by("risk-simulation-banner")) {
@@ -307,7 +307,7 @@ function exportAnalysis(mode) {
   const risk = analysisDataset(riskView.range,now,{recordedOnly:Boolean(analysisPreferences.recordedOnly)});
   const rate = analysisAnnualRate(base);
   const riskMetrics = performanceRisk(risk.result.rows,risk.bench,risk.drawdown,rate);
-  const {before,after,beforeConcentration,afterConcentration,stress,errors} = simulationAnalysis ?? {};
+  const {before,after,beforeConcentration,afterConcentration,stress,errors,funding} = simulationAnalysis ?? {};
   const comparison = simulationRiskDataset();
   const sectors = before ? sectorExposure(before,portfolio,demo) : null;
   const afterSectors = after ? sectorExposure(after,portfolio,demo) : null;
@@ -342,6 +342,11 @@ function exportAnalysis(mode) {
     journalStatus:{coverage:journal.coverage,entries:journal.entries.length,pending:journal.entries.filter(row=>row.pending).length,
       ...(full && journal.brokerHistory ? {brokerHistory:{currency:"USD",periods:journal.brokerHistory.periods,
         ...(journal.brokerHistory.valuationChecks ? {valuationChecks:journal.brokerHistory.valuationChecks} : {})}} : {})},
+    actualRisk:!demo ? (() => {
+      const series = reconciledRiskSeries(journal,base);
+      const assumptions = realRiskAssumptions(series.to);
+      return {series, assumptions, budget:realRiskBudget(series,assumptions.limit,assumptions.shock,assumptions.exposure)};
+    })() : null,
     nav:exportNav(navView.range),performance,
     risk:{range:riskView.range,requested:risk.requested,recordedOnly:risk.recordedOnly,annualRiskFreeRate:rate,
       minimumSamples:performanceMinimum,points:exportReturnRows(risk.result.rows,full),benchmarkPoints:exportReturnRows(risk.bench),
@@ -366,7 +371,7 @@ function exportAnalysis(mode) {
         return {symbol,source,url,date};
       })},
     concentration:{limits:{...analysisLimits},before:beforeConcentration??null,after:afterConcentration??null},
-    simulation:{orders,errors:errors??[],holdingsAfter:after?.values??null,stockExposureAfter:describeExposures(after)??null,
+    simulation:{orders,targets:targetPlan(),funding:funding??null,errors:errors??[],holdingsAfter:after?.values??null,stockExposureAfter:describeExposures(after)??null,
       sectorExposureAfter:describeSectors(afterSectors),
       stress:stress??[],jointStress:jointStressDataset(risk.drawdown?.current),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
     methods:{nav:"每日 06:00 新加坡时间估值，含出入金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",

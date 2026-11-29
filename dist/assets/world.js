@@ -490,15 +490,6 @@ function renderGlobe(holdings) {
   renderMarketPanel(holdings,now);
 }
 
-function marketSpark(values,direction) {
-  const data=Array.isArray(values)?values.filter(fnum):[];
-  if (data.length<2) return '<span class="market-mini-empty"></span>';
-  const low=Math.min(...data), scale=Math.max(Math.max(...data)-low,.000001);
-  const points=data.map((n,i)=>(i*56/(data.length-1)).toFixed(1)+","+(15-(n-low)*12/scale).toFixed(1)).join(" ");
-  return '<svg viewBox="0 0 56 18" preserveAspectRatio="none" aria-hidden="true" class="market-mini '+direction
-    +'"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="1.15" vector-effect="non-scaling-stroke"/></svg>';
-}
-
 function matches(row) {
   const needle=by("ticker-filter").value.trim().toUpperCase();
   return !needle || (row.symbol+" "+row.name).toUpperCase().includes(needle);
@@ -509,16 +500,16 @@ function marketQuoteSession(country, symbol, now = Date.now()) {
   if (!reading || quoteIsStale(reading,now)) return "";
   const zone = reading.timezone || globeMarketHours[country]?.zone;
   const today = globeMarketTime(now,zone)?.date;
-  if (reading.observationDate) return reading.observationDate === today ? "已收盘" : "前收";
+  if (reading.observationDate) return reading.observationDate === today ? "当地收盘" : "上次收盘";
   const quote = globeMarketTime(reading.time,zone);
   if (!today || !quote) return "时段待确认";
+  if (reading.session === "close") return quoteSessionLabel(reading);
   if (quote.date!==today) {
     if (reading.session === "pre" || reading.session === "post") return "上次报价";
     const end = globeMarketTime(reading.sessionEnd-60000,zone);
-    return end && quote.minutes>=end.minutes ? "前收" : "上次报价";
+    return end && quote.minutes>=end.minutes ? "上次收盘" : "上次报价";
   }
-  if (reading.session === "pre") return "盘前";
-  if (reading.session === "post") return "盘后";
+  if (reading.session === "pre" || reading.session === "post") return quoteSessionLabel(reading);
   const timing = mapVenueStatus(country,symbol,now);
   if (timing.state!=="open") return timing.label;
   const minutes = Math.floor((now-reading.time)/60000);

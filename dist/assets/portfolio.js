@@ -53,6 +53,7 @@ const currencyOptions = value => options(Object.fromEntries(currencyList.map(x=>
 const money = value => fmt(value);
 const signedMoney = value => '<span class="'+tone(value)+'">'+plus(value)+'</span>';
 const ratio = value => fnum(value) ? fmt(value)+"%" : "—";
+const sectorOptions = value => options({"":"自动／未分类",...equitySectorNames}, value);
 const navWeight = (value,nav) => fnum(value) && nav > 0 ? 100*value/nav : null;
 const td = (value, cls = "") => '<td'+(cls?' class="'+cls+'"':'')+'>'+value+'</td>';
 
@@ -120,7 +121,10 @@ function analyzePortfolio(positions,rates) {
 
 async function refreshPortfolioQuotes() {
   if (quotesLoading || !livePortfolio || demo) return;
-  const symbols = portfolio.positions.filter(row=>row.quantity>0 && row.kind!=="cash").map(row=>row.symbol);
+  const symbols = [...new Set([
+    ...portfolio.positions.filter(row => row.quantity > 0 && row.kind !== "cash").map(row => row.symbol),
+    ...targetPlan().map(row => row.symbol),
+  ])];
   if (!symbols.length) return;
   quotesLoading = true;
   try {
@@ -205,11 +209,11 @@ const cashTotal = cash => cash ? cash.book+cash.equivalent : null;
 const cashBreakdown = cash => cash ? "账面现金 "+money(cash.book)+" · 现金替代 "+money(cash.equivalent) : "—";
 const usableCash = cash => cash ? "可直接用 "+money(cash.available)+" · 可出售 "+money(cash.saleable) : "";
 
-function attributionTimes(report) {
+function attributionTimes(report, valuedOnly = false) {
   const markets = new Map();
   const fxCurrencies = new Set();
   let manualPrices = false;
-  for (const row of report.values.filter(row=>fnum(row.totalImpact))) {
+  for (const row of report.values.filter(row=>fnum(valuedOnly ? row.marketValue : row.totalImpact))) {
     if (row.kind !== "cash") {
       const quote = portfolioQuote(row);
       if (quote) {
@@ -227,13 +231,8 @@ function attributionTimes(report) {
     const times = quotes.map(quote=>quote.time);
     const first = timeAt(Math.min(...times),zone);
     const last = timeAt(Math.max(...times),zone);
-    const sessions = new Set(quotes.map(quote=>{
-      if (quote.session === "pre" || quote.session === "post") return sessionNames[quote.session];
-      if (fnum(quote.sessionEnd) && Math.abs(quote.time-quote.sessionEnd)<=60000) return "收盘";
-      if (quote.session === "regular" || (quote.time>=quote.sessionStart && quote.time<quote.sessionEnd)) return "盘中";
-      return "";
-    }));
-    const session = sessions.size===1 ? [...sessions][0] : "";
+    const sessions = new Set(quotes.map(quoteSessionLabel).filter(Boolean));
+    const session = [...sessions].join("、");
     return marketZoneLabel(zone)+" "+first+(last===first?"":"–"+last)+(session?" "+session:"");
   });
   if (manualPrices) labels.push(demo?"示例价格":portfolio.date?"手动价 "+portfolio.date:"手动价 · 日期未填写");
@@ -281,11 +280,14 @@ function showHoldings(report) {
   rows.sort((a,b)=>(b[key] ?? -Infinity)-(a[key] ?? -Infinity));
   const cells = rows.map(row=>{
     const quote = portfolioQuote(row);
+    const regular = quote?.regular;
+    const closeReference = quote?.session === "post" && regular?.price > 0 && regular.session === "close"
+      ? '<small>正式收盘 ' + money(regular.price) + ' · ' + esc(quoteStamp({...quote,...regular,observationDate:null},"")) + '</small>' : "";
     return [
       td('<strong>'+esc(row.kind==="cash"?row.currency+" 现金":row.symbol)+'</strong>'+(row.name?'<small>'+esc(row.name)+'</small>':"")+'<small>'+esc((cashClass(row)==="equivalent"?"现金替代 · ":cashClass(row)==="book"?"账面现金 · ":"")+row.accounts.join(" / "))+'</small>'),
       td(esc(row.roles.join(" / "))),
       td(fmt(row.quantity,4)+" "+esc(row.kind==="cash"?row.currency:"")),
-      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":"手动价")+'</small>'),
+      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":"手动价")+'</small>'+closeReference),
       td(money(row.marketValue)+(row.incomplete?'<small>有待补数据</small>':"")),
       td(ratio(navWeight(row.marketValue,report.nav))),
       td(signedMoney(row.totalImpact)),
@@ -293,7 +295,7 @@ function showHoldings(report) {
       td(signedMoney(row.fxImpact)),
     ];
   });
-  table("holdings-table",["持仓","组合角色","数量","本币现价","市值","占比","变动贡献","价格","汇率"],cells,"请添加持仓");
+  table("holdings-table",["持仓","组合角色","数量","本币估值价","市值","占比","变动贡献","价格","汇率"],cells,"请添加持仓");
   by("account-total").innerHTML = [...report.accounts].map(([name,total])=>'<span>'+esc(name)+' <strong>'+money(total)+'</strong></span>').join("");
 }
 
@@ -341,9 +343,22 @@ function showExposure(report,sectors) {
   }
 }
 
-function compare(before,after,beforeConcentration,afterConcentration) {
+function compare(before, after, beforeConcentration, afterConcentration, sectors, afterSectors) {
+  const industry = by("simulation-sector").value;
+  const industryWeights = (report, exposure) => {
+    if (!report || report.validCount !== report.values.length) return [];
+    const [direct, through] = exposure.entries.find(([key]) => key === industry)?.[1] ?? [0, 0];
+    return [navWeight(direct,report.nav), navWeight(through,report.nav), navWeight(direct+through,report.nav)];
+  };
+  const sectorBefore = industryWeights(before,sectors), sectorAfter = industryWeights(after,afterSectors);
+  const cashWeight = report => report && report.validCount === report.values.length
+    ? navWeight(cashTotal(report.cashAssets),report.nav) : null;
   const rows = [
     ["组合市值",before.nav,after?.nav,money],
+    ["现金及现金替代比例",cashWeight(before),cashWeight(after),ratio],
+    [sectorNames[industry] + " · 直接持有",sectorBefore[0],sectorAfter[0],ratio],
+    [sectorNames[industry] + " · ETF 穿透",sectorBefore[1],sectorAfter[1],ratio],
+    [sectorNames[industry] + " · 已知合计",sectorBefore[2],sectorAfter[2],ratio],
     ["最大直接个股权重",before.concentration,after?.concentration,ratio,before.largest,after?.largest],
     ["前五大直接个股",before.topFive,after?.topFive,ratio],
     ["重叠敞口（已知）",before.overlap,after?.overlap,ratio],
@@ -401,19 +416,29 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
   const error = outcome?.errors.join(" ");
   if (by("simulation-error")) by("simulation-error").textContent = error || "";
   const beforeConcentration = concentrationSnapshot(report,sectors);
-  const afterConcentration = after ? concentrationSnapshot(after,sectorExposure(after,portfolio,demo)) : null;
+  const afterSectors = after ? sectorExposure(after,portfolio,demo) : null;
+  const afterConcentration = after ? concentrationSnapshot(after,afterSectors) : null;
   if (by("simulation-table")) {
-    compare(report,after,beforeConcentration,afterConcentration);
+    compare(report,after,beforeConcentration,afterConcentration,sectors,afterSectors);
+    renderTargetPlan(report, after, outcome, rates);
+    renderTargetFunding(outcome, rates);
     compareExposure(report,after);
   }
-  const stress = portfolio.scenarios.map(scenario=>({name:scenario.name,assumptions:scenario,
-    before:stressResult(report,scenario,portfolio.base),after:after ? stressResult(after,scenario,portfolio.base) : null}));
+  const stressImpact = (view, scenario) => view && view.validCount === view.values.length
+    ? stressResult(view,scenario,portfolio.base) : null;
+  const stress = portfolio.scenarios.map(scenario => ({name:scenario.name, assumptions:scenario,
+    before:stressImpact(report,scenario), after:stressImpact(after,scenario)}));
   if (by("crypto-allocation-stress")) renderCryptoStress(report,after);
-  if (by("stress-table")) table("stress-table",["情景","操作前影响","操作后影响","变化"],stress.map(({name,before,after:next})=>{
-    const display = (value,nav)=>signedMoney(value)+(nav>0&&fnum(value)?'<small>'+pctText(value/nav*100)+'</small>':"");
-    return [td(esc(name)),td(display(before,report.nav)),td(display(next,after?.nav)),td(fnum(before)&&fnum(next)?signedMoney(next-before):"—")];
-  }),"暂无压力情景");
-  updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome?.errors ?? []);
+  for (const id of ["stress-table","simulation-stress-table"]) {
+    if (!by(id)) continue;
+    table(id,["情景","操作前影响","操作后影响","变化"],stress.map(({name,before,after:next})=>{
+      const display = (value,nav)=>signedMoney(value)+(nav>0&&fnum(value)?'<small>'+pctText(value/nav*100)+'</small>':"");
+      return [td(esc(name)),td(display(before,report.nav)),td(display(next,after?.nav)),td(fnum(before)&&fnum(next)?signedMoney(next-before):"—")];
+    }),"暂无压力情景");
+  }
+  if (by("simulation-stress")) by("simulation-stress").hidden = !orders.length;
+  updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome?.errors ?? [],targetFunding(outcome,rates));
+
 }
 
 function draw() {
@@ -487,7 +512,9 @@ function drawOrders() {
       + field("费用",entry("fee",order.fee,true))
       + '<button type="button" class="compact-button" aria-label="移除此操作" data-remove-order>×</button></div>'
       + '<div class="trade-options">'+field("币种",select("currency",currencyOptions(order.currency)))+
-      field("新标的分类",select("classification",orderClassification(order.classification)))+'</div></div>';
+      field("新标的分类",select("classification",orderClassification(order.classification)))
+      + field("个股行业",select("sector",sectorOptions(order.sector)))
+      +(order.source==="target" ? '<small>由目标生成</small>' : "")+'</div></div>';
   }).join("");
 }
 
@@ -514,13 +541,14 @@ by("add-trade")?.addEventListener("click",()=>{
   orders.push({account,side:"sell",symbol:"",quantity:"",price:"",fee:"0",currency:portfolio.base,classification:""});
   saveSimulationOrders();
   drawOrders();
+  draw();
   by("trade-list").querySelector(".trade-entry:last-child input")?.focus();
 });
 
 const positionsFields = [
   ["account","账户","text"],["symbol","代码","text"],["name","名称","text"],["kind","类别","kind"],
   ["currency","币种","currency"],["quantity","数量 / 现金","number"],["price","现价","number"],
-  ["previous","前收","number"],["cost","平均成本","number"],["bucket","压力分类","bucket"],
+  ["previous","前收","number"],["cost","平均成本","number"],["bucket","压力分类","bucket"],["sector","个股行业","sector"],
   ["role","组合角色","text"],["available","可动用","check"],
 ];
 const privateCoinFields = [
@@ -560,6 +588,7 @@ function editorField(row, key, label, kind) {
   const value = row[key];
   const attrs = 'data-field="'+key+'" aria-label="'+esc(label)+'"';
   if (kind==="readonly") return esc(value);
+  if (kind==="sector") return row.kind === "stock" ? '<select '+attrs+'>'+sectorOptions(value)+'</select>' : "—";
   if (kind==="check") return '<input type="checkbox" '+attrs+(value!==false?' checked':'')+'>';
   if (["kind","currency","bucket"].includes(kind)) return '<select '+attrs+'>'+ (kind==="kind"?options(assetKinds,value):kind==="bucket"?options(buckets,value):currencyOptions(value))+'</select>';
   const hint = editor.mode==="rates" && autoRates[row.currency]?.[key] ? ' placeholder="'+fmt(autoRates[row.currency][key],6).replace(/,/g,"")+'"' : "";
@@ -827,6 +856,7 @@ by("base-currency").addEventListener("change",async event=>{
 by("sample-portfolio")?.addEventListener("click",()=>{
   portfolio = normalizePortfolio(sample);
   demo = true;
+  orders = [];
   by("base-currency").value = portfolio.base;
   drawOrders();
   draw();
@@ -884,6 +914,17 @@ initPortfolioAnalysis();
 initNavChart();
 initPerformance();
 initPortfolioJournal();
+if (portfolioRiskPage) initRealRisk();
+initTargetPlan();
+const simulationSector = by("simulation-sector");
+if (simulationSector) {
+  const selected = analysisPreferences.simulationSector;
+  simulationSector.innerHTML = options(equitySectorNames,Object.hasOwn(equitySectorNames,selected) ? selected : "financials");
+  simulationSector.addEventListener("change",() => {
+    saveAnalysisPreference("simulationSector",simulationSector.value);
+    draw();
+  });
+}
 drawOrders();
 draw();
 refreshLivePortfolio();
@@ -933,6 +974,7 @@ window.addEventListener("storage",event=>{
     }
     draw();
   }
+  if (event.key===targetStorageKey && !demo) draw();
   if (event.key===simulationOrdersKey && !demo) {
     orders = readSimulationOrders();
     drawOrders();

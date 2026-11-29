@@ -21,7 +21,7 @@ TICKERS = {
     "DXY": "DX-Y.NYB", "GOLD": "GC=F", "WTI": "CL=F",
 }
 FUTURES = {"GOLD", "WTI"}
-FRED = {"OAS": "BAMLH0A0HYM2", "DGS10": "DGS10"}
+FRED = {"OAS": "BAMLH0A0HYM2", "IGOAS": "BAMLC0A0CM", "DGS10": "DGS10"}
 
 
 def request(url, **headers):
@@ -98,6 +98,65 @@ def yahoo_once(key, now, endpoint):
         else:
             rows.append([day.isoformat(), *values])
     return rows
+
+
+def trend_snapshot(symbol, now):
+    end = int(now.timestamp())
+    query = urlencode({"interval": "1d", "period1": end - 3 * 365 * 86400,
+                       "period2": end, "includePrePost": "false"})
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            url = f"https://{host}/v8/finance/chart/{quote(symbol, safe='')}?{query}"
+            chart = json.loads(request(url))["chart"]["result"][0]
+            metadata = chart["meta"]
+            zone = ZoneInfo(metadata["exchangeTimezoneName"])
+            local_now = now.astimezone(zone)
+            today = local_now.date()
+            regular_end = metadata.get("currentTradingPeriod", {}).get("regular", {}).get("end", 0)
+            closed = regular_end <= end and datetime.fromtimestamp(regular_end, zone).date() == today
+            raw = chart["indicators"]["quote"][0]
+            adjusted = chart["indicators"]["adjclose"][0]["adjclose"]
+            samples = {}
+            for i, stamp in enumerate(chart["timestamp"]):
+                day = datetime.fromtimestamp(stamp, zone).date()
+                close, adj = raw["close"][i], adjusted[i]
+                if day > today or not close or not adj or close <= 0 or adj <= 0:
+                    continue
+                samples[day] = (adj / close, [raw[field][i] for field in ("close", "open", "high", "low")])
+            if not samples:
+                continue
+            basis_day = max(samples)
+            basis = samples[basis_day][0]
+            rows = [[day.isoformat(), *(number(value * factor / basis) if value is not None else None for value in values)]
+                    for day, (factor, values) in sorted(samples.items()) if day < today or closed]
+            if rows:
+                return {"source": "yahoo", "basisDate": basis_day.isoformat(), "currency": metadata["currency"], "rows": rows}
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            continue
+    return None
+
+
+def breadth_snapshot(now):
+    path = "/advance-decline/ma_percentage_historical.json"
+    for host in ("https://r2.deanfi.com", "https://raw.githubusercontent.com/DeanFinancials/deanfi-data/main"):
+        try:
+            payload = json.loads(request(host + path))
+            series = {}
+            for size in (50, 200):
+                rows = {}
+                for item in payload["data"]:
+                    day = date_key(item["date"])
+                    share = number((item.get(f"ma_{size}") or {}).get("percentage_above"))
+                    if share is not None and 0 <= share <= 100 and day <= now.date().isoformat():
+                        rows[day] = share
+                if rows:
+                    series[f"BREADTH{size}"] = {"source": "deanfi",
+                        "timestamp": payload.get("metadata", {}).get("generated_at"), "rows": sorted(rows.items())[-55:]}
+            if series:
+                return series
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return {}
 
 
 def stooq(key, now):
@@ -237,9 +296,12 @@ def main():
     args = parser.parse_args()
     now = datetime.now(ET).replace(microsecond=0)
     data = json.loads(DATA.read_text(encoding="utf-8"))
+    data["series"].setdefault("IGOAS", {"rows": []})
     errors = []
     with ThreadPoolExecutor(max_workers=8) as pool:
         pending = {pool.submit(pull, key, now): key for key in data["series"]}
+        trend = pool.submit(trend_snapshot, "SPYM", now)
+        breadth = pool.submit(breadth_snapshot, now)
         for future in as_completed(pending):
             key = pending[future]
             try:
@@ -252,6 +314,14 @@ def main():
             if status == "retained":
                 errors.append(key)
             print(f"{key}: {status} {data['series'][key]['rows'][-1][0] if data['series'][key]['rows'] else '—'}")
+        updated_trend = trend.result()
+        prior = data.get("trend", {}).get("SPYM", {})
+        if updated_trend and updated_trend["basisDate"] >= prior.get("basisDate", ""):
+            data.setdefault("trend", {})["SPYM"] = updated_trend
+        for key, updated in breadth.result().items():
+            saved = data.setdefault("breadth", {}).get(key, {}).get("rows", [])
+            if not saved or updated["rows"][-1][0] >= saved[-1][0]:
+                data["breadth"][key] = updated
     data["checkedAt"] = now.astimezone(timezone.utc).isoformat()
     if not args.check_only:
         write_snapshot(data)

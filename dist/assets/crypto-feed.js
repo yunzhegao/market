@@ -22,6 +22,8 @@ globalThis.MARKET_CRYPTO_FEED = (() => {
   const intervals = [5,60,1440];
   const validChart = (asset, interval) => Object.hasOwn(pairs,asset) && intervals.includes(interval);
   const assetById = new Map(coins.map(([symbol,id])=>[id,symbol]));
+  const idsByAsset = new Map(coins.map(([symbol,id])=>[symbol,id]));
+  const day = 86400000;
   const finite = Number.isFinite;
   const number = value => finite(value) ? value : null;
 
@@ -65,15 +67,28 @@ globalThis.MARKET_CRYPTO_FEED = (() => {
       const [time,open,high,low,close] = read(row.map(Number));
       return time>0 && [time,open,high,low,close].every(finite) && low>0 && high>=Math.max(open,close) && low<=Math.min(open,close)
         ? [[time*1000,close,open,high,low]] : [];
-    }).sort((a,b)=>a[0]-b[0]).slice(interval===1440 ? -367 : interval===5 ? -290 : -170);
+    }).sort((a,b)=>a[0]-b[0]);
     if (!rows.length) throw new Error("No "+source+" chart");
-    return {rows,source,fetchedAt,live:true};
+    return {rows:[...new Map(rows.map(row=>[row[0],row])).values()].slice(interval===1440 ? -600 : interval===5 ? -290 : -170),
+      source,fetchedAt,live:true};
   }
 
   function readChart(data,interval,fetchedAt=Date.now()) {
     if (Array.isArray(data?.error) && data.error.length) throw new Error("Kraken chart error");
     const raw = Object.values(data?.result ?? {}).find(Array.isArray) ?? [];
     return chartRows(raw,interval,"Kraken",fetchedAt,row=>row);
+  }
+
+  function mergeDailyChart(previous,next) {
+    if (!next?.rows?.length) return previous;
+    if (!previous?.rows?.length) return next;
+    const last = previous.rows.at(-1)[0], candidate = next.rows.at(-1)[0];
+    const incoming = candidate>last || (candidate===last && next.fetchedAt>=previous.fetchedAt);
+    const preferred = incoming ? next : previous;
+    const earlier = incoming ? previous : next;
+    if (previous.source!==next.source) return preferred;
+    const byTime = new Map([...earlier.rows,...preferred.rows].map(row=>[row[0],row]));
+    return {...preferred,rows:[...byTime.values()].sort(([a],[b])=>a-b).slice(-600)};
   }
 
   async function overview() {
@@ -84,16 +99,44 @@ globalThis.MARKET_CRYPTO_FEED = (() => {
     return {quotes:quotes ?? {},global,fear:fear ?? []};
   }
 
+  async function watchHistory(symbols) {
+    const latestDay = Math.floor(Date.now()/day)*day;
+    const start = new Date(latestDay-7*day).toISOString().slice(0,10);
+    const results = await Promise.allSettled([...new Set(symbols)].filter(symbol=>idsByAsset.has(symbol)).map(async symbol=>{
+      const url = "https://api.coinpaprika.com/v1/tickers/"+idsByAsset.get(symbol)+"/historical?"
+        +new URLSearchParams({start,interval:"1d",quote:"usd",limit:"10"});
+      const data = await getJSON(url);
+      const rows = new Map();
+      for (const {timestamp,price} of Array.isArray(data)?data:[]) {
+        const time = Math.floor(Date.parse(timestamp)/day)*day;
+        if (time>=latestDay-7*day && time<=latestDay && finite(price) && price>0) rows.set(time,price);
+      }
+      return [symbol,[...rows].sort(([a],[b])=>a-b).slice(-8)];
+    }));
+    return Object.fromEntries(results.flatMap(result=>result.status==="fulfilled" && result.value[1].length>=2 ? [result.value] : []));
+  }
+
+  async function coinbaseChart(asset,interval,now) {
+    const endpoint = "https://api.exchange.coinbase.com/products/"+asset+"-USD/candles";
+    const fetchRange = (start,end)=>getJSON(endpoint+"?"+new URLSearchParams({granularity:interval*60,
+      ...(start==null ? {} : {start:new Date(start).toISOString(),end:new Date(end).toISOString()})}));
+    if (interval!==1440) return fetchRange();
+    const today = Math.floor(now/day)*day;
+    const middle = today-299*day;
+    const [recent,earlier] = await Promise.all([fetchRange(middle,now),fetchRange(today-598*day,middle).catch(()=>[])]);
+    return [...(Array.isArray(earlier)?earlier:[]),...(Array.isArray(recent)?recent:[])];
+  }
+
   async function chart(asset,interval) {
     if (!validChart(asset,interval)) throw new Error("Unsupported crypto chart");
     const params = new URLSearchParams({pair:pairs[asset],interval:String(interval)});
     try {
       return readChart(await getJSON("https://api.kraken.com/0/public/OHLC?"+params),interval);
     } catch {
-      const rows = await getJSON("https://api.exchange.coinbase.com/products/"+asset+"-USD/candles?granularity="+interval*60);
+      const rows = await coinbaseChart(asset,interval,Date.now());
       return chartRows(Array.isArray(rows)?rows:[],interval,"Coinbase",Date.now(),([time,low,high,open,close])=>[time,open,high,low,close]);
     }
   }
 
-  return {coins,securities,validChart,overview,chart,readCoins,readGlobal,readFear,readChart};
+  return {coins,securities,validChart,overview,watchHistory,chart,mergeDailyChart,readCoins,readGlobal,readFear,readChart};
 })();
