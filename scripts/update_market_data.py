@@ -15,8 +15,9 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "dist" / "assets" / "market-data.json"
 ET = ZoneInfo("America/New_York")
+FOCUS_ETFS = ("SPYM", "SPY", "VOO", "QQQ", "QQQM")
 TICKERS = {
-    "SPYM": "SPYM", "SPY": "SPY", "RSP": "RSP", "IWM": "IWM", "QQQ": "QQQ",
+    **{symbol: symbol for symbol in FOCUS_ETFS}, "RSP": "RSP", "IWM": "IWM",
     "HYG": "HYG", "JNK": "JNK", "KRE": "KRE", "VIX": "^VIX",
     "DXY": "DX-Y.NYB", "GOLD": "GC=F", "WTI": "CL=F",
 }
@@ -77,11 +78,70 @@ def trading_date(stamp, key, zone):
     return day
 
 
+def yahoo_chart(symbol, endpoint, **params):
+    ticker = quote(TICKERS[symbol], safe="")
+    query = urlencode({**params, "includePrePost": "false"})
+    payload = json.loads(request(f"https://{endpoint}/v8/finance/chart/{ticker}?{query}"))
+    return payload["chart"]["result"][0]
+
+
+def intraday_reading(chart, span):
+    raw = chart["indicators"]["quote"][0]
+    points = {}
+    for i, stamp in enumerate(chart["timestamp"]):
+        values = [number(raw[field][i]) for field in ("close", "open", "high", "low")]
+        if values[0] is not None:
+            points[stamp * 1000] = values
+    rows = [[stamp, *points[stamp]] for stamp in sorted(points)]
+    if not rows:
+        return None
+    if span == "5d":
+        days = list(dict.fromkeys(datetime.fromtimestamp(row[0] / 1000, ET).date() for row in rows))[-5:]
+        return {"asOf": rows[-1][0],
+                "rows": [row for row in rows if datetime.fromtimestamp(row[0] / 1000, ET).date() >= days[0]]}
+
+    meta = chart["meta"]
+    when = meta["regularMarketTime"]
+    date = datetime.fromtimestamp(when, ET).date()
+    regular = meta.get("currentTradingPeriod", {}).get("regular", {})
+    session = regular if datetime.fromtimestamp(regular.get("start", 0), ET).date() == date else {}
+    start, end = session.get("start"), session.get("end")
+    bars = [row for row in rows if datetime.fromtimestamp(row[0] / 1000, ET).date() == date
+            and (not start or row[0] >= start * 1000) and (not end or row[0] <= end * 1000)]
+    if not bars:
+        return None
+    price = number(meta.get("regularMarketPrice"))
+    if price is None or price <= 0:
+        return None
+    stamp = when * 1000
+    if stamp >= bars[-1][0]:
+        if stamp == bars[-1][0]:
+            bars[-1][1] = price
+        else:
+            bars.append([stamp, price])
+    else:
+        stamp, price = bars[-1][:2]
+    return {"source": "yahoo", "date": date.isoformat(), "price": price, "time": stamp,
+            "previous": number(meta.get("previousClose") or meta.get("chartPreviousClose")), "open": bars[0][2],
+            "high": number(meta.get("regularMarketDayHigh")), "low": number(meta.get("regularMarketDayLow")),
+            "sessionStart": start * 1000 if start else bars[0][0], "sessionEnd": end * 1000 if end else None,
+            "interval": 1, "bars": bars}
+
+
+def intraday_snapshot(symbol, span):
+    interval = "1m" if span == "1d" else "5m"
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            reading = intraday_reading(yahoo_chart(symbol, host, interval=interval, range=span), span)
+            if reading:
+                return reading
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            continue
+    return None
+
+
 def yahoo_once(key, now, endpoint):
-    ticker = quote(TICKERS[key], safe="")
-    params = urlencode({"interval": "1d", "range": "3mo", "includePrePost": "false"})
-    payload = json.loads(request(f"https://{endpoint}/v8/finance/chart/{ticker}?{params}"))
-    result = payload["chart"]["result"][0]
+    result = yahoo_chart(key, endpoint, interval="1d", range="2y" if key in FOCUS_ETFS else "3mo")
     metadata = result["meta"]
     zone = ZoneInfo(metadata["exchangeTimezoneName"])
     bars = result["indicators"]["quote"][0]
@@ -255,7 +315,7 @@ def pull(key, now):
     return yahoo(key, now)
 
 
-def merge(existing, results, now):
+def merge(existing, results, now, row_limit=90):
     if results is None:
         return {**existing, "status": "retained"}
     source, rows, timestamp = results
@@ -274,7 +334,7 @@ def merge(existing, results, now):
     updated = {
         "source": source,
         "status": "fetched",
-        "rows": [combined[day] for day in sorted(combined)[-90:]],
+        "rows": [combined[day] for day in sorted(combined)[-row_limit:]],
         "fetchedAt": now.astimezone(timezone.utc).isoformat(),
     }
     if timestamp:
@@ -296,11 +356,14 @@ def main():
     args = parser.parse_args()
     now = datetime.now(ET).replace(microsecond=0)
     data = json.loads(DATA.read_text(encoding="utf-8"))
-    data["series"].setdefault("IGOAS", {"rows": []})
+    for key in ("IGOAS", *FOCUS_ETFS):
+        data["series"].setdefault(key, {"rows": []})
     errors = []
     with ThreadPoolExecutor(max_workers=8) as pool:
         pending = {pool.submit(pull, key, now): key for key in data["series"]}
-        trend = pool.submit(trend_snapshot, "SPYM", now)
+        trends = {symbol: pool.submit(trend_snapshot, symbol, now) for symbol in FOCUS_ETFS}
+        charts = {(symbol, span): pool.submit(intraday_snapshot, symbol, span)
+                  for symbol in FOCUS_ETFS for span in ("1d", "5d")}
         breadth = pool.submit(breadth_snapshot, now)
         for future in as_completed(pending):
             key = pending[future]
@@ -309,15 +372,24 @@ def main():
             except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
                 print(f"{key}: {type(exc).__name__}: {exc}")
                 results = None
-            data["series"][key] = merge(data["series"][key], results, now)
+            data["series"][key] = merge(data["series"][key], results, now, 310 if key in FOCUS_ETFS else 90)
             status = data["series"][key]["status"]
             if status == "retained":
                 errors.append(key)
             print(f"{key}: {status} {data['series'][key]['rows'][-1][0] if data['series'][key]['rows'] else '—'}")
-        updated_trend = trend.result()
-        prior = data.get("trend", {}).get("SPYM", {})
-        if updated_trend and updated_trend["basisDate"] >= prior.get("basisDate", ""):
-            data.setdefault("trend", {})["SPYM"] = updated_trend
+        for key, future in trends.items():
+            updated_trend = future.result()
+            prior = data.get("trend", {}).get(key, {})
+            if updated_trend and updated_trend["basisDate"] >= prior.get("basisDate", ""):
+                data.setdefault("trend", {})[key] = updated_trend
+        for (symbol, span), future in charts.items():
+            updated = future.result()
+            if not updated:
+                continue
+            entry = data.setdefault("etfCharts", {}).setdefault(symbol, {})
+            key, stamp = ("quote", "time") if span == "1d" else ("fiveDays", "asOf")
+            if updated[stamp] >= entry.get(key, {}).get(stamp, 0):
+                entry[key] = updated
         for key, updated in breadth.result().items():
             saved = data.setdefault("breadth", {}).get(key, {}).get("rows", [])
             if not saved or updated["rows"][-1][0] >= saved[-1][0]:

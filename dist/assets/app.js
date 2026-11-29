@@ -3,7 +3,18 @@
 const byId = id => document.getElementById(id);
 const finite = Number.isFinite;
 const snapshot = window.MARKET_LIVE_SNAPSHOT;
-const state = {data: window.MARKET_DATA, range: "day", mode: "line",
+const focusEtfs = {SPYM:"NYSE Arca", SPY:"NYSE Arca", VOO:"NYSE Arca", QQQ:"Nasdaq", QQQM:"Nasdaq"};
+const focusStorageKey = "market-framework-etf";
+function savedFocusEtf() {
+  try {
+    const saved = localStorage.getItem(focusStorageKey);
+    if (Object.hasOwn(focusEtfs,saved)) return saved;
+  } catch {
+    // The current visit can still switch ETFs.
+  }
+  return "SPYM";
+}
+const state = {data: window.MARKET_DATA, symbol:savedFocusEtf(), range: "day", mode: "line",
   live: snapshot?.quotes || {}, observations: snapshot?.observations || {}, context: window.MARKET_CONTEXT_SNAPSHOT || {}, checkedAt: null, sourceChecks: {}};
 const sourceUrls = {
   investing: "https://www.investing.com/etfs/spdr-russell-1000-historical-data",
@@ -34,12 +45,12 @@ const eastCalendar = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", timeZoneName: "short",
 });
 const scopes = {
-  spym: ["SPYM"], indices: ["VIX", "SPY", "RSP", "IWM", "QQQ"],
+  indices: ["VIX", "SPY", "RSP", "IWM", "QQQ"],
   cross: ["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], observations: ["OAS", "IGOAS", "DGS10", "FEAR"],
 };
 
 const indicatorNames = {
-  SPYM: "SPYM", VIX: "VIX 波动率", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
+  SPYM: "SPYM", VOO:"VOO", QQQM:"QQQM", VIX: "VIX 波动率", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "美元指数", GOLD: "黄金期货", WTI: "WTI 原油",
   OAS: "信用利差", DGS10: "十年期美债收益率", FEAR: "恐贪指数",
   DRAWDOWN: "52 周回撤", BREADTH50: "站上 50 日线", BREADTH200: "站上 200 日线", IGOAS: "投资级债利差", VIXTERM: "VIX / VIX3M",
@@ -47,7 +58,7 @@ const indicatorNames = {
 const sourceGroups = [
   ["FRED", ["OAS", "IGOAS", "DGS10"]],
   ["CNN", ["FEAR"]],
-  ["市场报价", [...scopes.spym, ...scopes.indices, ...scopes.cross]],
+  ["市场报价", [...new Set([...Object.keys(focusEtfs),...scopes.indices,...scopes.cross])]],
   ["DeanFi", ["BREADTH50", "BREADTH200"]], ["Cboe", ["VIXTERM"]], ["SPYM 日线", ["DRAWDOWN"]],
 ];
 
@@ -58,12 +69,15 @@ function failuresLabel() {
   }).join("；");
 }
 
-let spymDailyHistory;
-let spymHistoryRequestDate;
+const etfDailyHistory = new Map();
+const etfHistoryRequests = new Map();
+const etfQuoteRequests = new Map();
 const historical = key => {
   const saved = state.data?.series?.[key] || {rows: []};
-  return key === "SPYM" && spymDailyHistory && last(spymDailyHistory.rows)[0] >= (last(saved.rows)?.[0] || "")
-    ? spymDailyHistory : saved;
+  const recent = etfDailyHistory.get(key);
+  const savedDate = last(saved.rows)?.[0] ?? "";
+  const recentDate = last(recent?.rows ?? [])?.[0] ?? "";
+  return recentDate>savedDate || (recentDate===savedDate && recent?.rows.length>=saved.rows.length) ? recent : saved;
 };
 const series = key => {
   const cached = historical(key);
@@ -162,7 +176,7 @@ function observedAt(date, time) {
 }
 
 function dataAge(value, now = Date.now()) {
-  const session = liveQuote("SPYM");
+  const session = liveQuote(state.symbol) ?? liveQuote("SPYM");
   if (!session || !finite(session.sessionStart) || !finite(session.sessionEnd)
     || now < session.sessionStart || now >= session.sessionEnd) return "";
   const minutes = Math.floor((now - Number(value)) / 60000);
@@ -197,14 +211,26 @@ function quoteTime(quote) {
 }
 
 function renderQuote() {
-  const data = historical("SPYM");
+  const {symbol} = state;
+  const trigger = byId("quote-symbol");
+  trigger.dataset.indicator = symbol;
+  trigger.textContent = symbol;
+  htmlText("quote-exchange",focusEtfs[symbol]);
+  for (const button of document.querySelectorAll("[data-quote-symbol]")) {
+    button.setAttribute("aria-pressed",String(button.dataset.quoteSymbol===symbol));
+  }
+  htmlText("history-title",symbol+" 行情明细");
+  htmlText("spym-link",symbol+" 行情来源");
+  byId("price-chart").setAttribute("aria-label",symbol+" 价格图，使用左右方向键查看各交易日");
+  const data = historical(symbol);
   const {rows} = data;
   const point = last(rows);
-  const quote = liveQuote("SPYM");
+  const quote = liveQuote(symbol);
   const latest = quote?.price ?? point?.[1];
-  const before = quote ? previousClose("SPYM", quote) : previous(rows);
+  const before = quote ? previousClose(symbol, quote) : previous(rows);
+  const correspondingClose = !quote || quote.date===point?.[0] ? point : null;
   byId("spym-price").innerHTML = finite(latest) ? '<span class="currency">$</span>' + decimal(latest) : "—";
-  const daily = marketChange("SPYM");
+  const daily = marketChange(symbol);
   const delta = latest - before;
   highlight("spym-move", finite(daily) ? percentage(daily) + (finite(delta) ? "（" + signed(delta, 2) + "）" : "") : "—", daily);
   const stage = quote ? regularQuoteLabel(quote) : "";
@@ -212,14 +238,14 @@ function renderQuote() {
     : point ? point[0] + " 美东正式收盘" : "暂无报价");
   setAge(byId("spym-age"), quote?.date ?? point?.[0], quote?.time);
   htmlText("spym-prev", decimal(before));
-  htmlText("spym-open", decimal(quote ? quote.open : point?.[2]));
-  const high = quote ? quote.high : point?.[3];
-  const low = quote ? quote.low : point?.[4];
+  htmlText("spym-open",decimal(correspondingClose?.[2] ?? quote?.open));
+  const high = correspondingClose?.[3] ?? quote?.high;
+  const low = correspondingClose?.[4] ?? quote?.low;
   htmlText("spym-span", finite(low) && finite(high) ? decimal(low) + " / " + decimal(high) : "—");
   const month = monthRows(withDailyQuote(rows, quote));
   const monthly = month.length > 1 ? pct(latest, month[0][1]) : NaN;
   highlight("spym-month", percentage(monthly), monthly);
-  updateLink("spym-link", "SPYM");
+  updateLink("spym-link", symbol);
 }
 
 function rollingHigh(rows, date) {
@@ -228,21 +254,28 @@ function rollingHigh(rows, date) {
   return rows.reduce((high, row) => row[0] >= cutoff && row[0] <= date && (!high || row[1] >= high[1]) ? row : high, null);
 }
 
-function spymDrawdown() {
-  const rows = state.context.DRAWDOWN?.rows || [];
-  if (!rows.length) return {rows, value: NaN};
+function etfDrawdown() {
+  const {symbol} = state;
+  const candidates = [historical(symbol),state.data?.series?.[symbol],
+    symbol==="SPYM" ? state.context.DRAWDOWN : null].filter(data=>data?.rows.length);
+  const dateOf = data => last(data.rows)[0];
+  candidates.sort((a,b)=>dateOf(b).localeCompare(dateOf(a)) || b.rows.length-a.rows.length);
+  const quote = liveQuote(symbol);
+  const baseline = candidates.find(data=>ageInDays(dateOf(data),quote?.date ?? dateOf(data))<=7
+    && rollingHigh(data.rows,quote?.date ?? dateOf(data)));
+  if (!baseline) return {rows:[],value:NaN};
+  const {rows,source} = baseline;
   const settled = last(rows);
-  const quote = liveQuote("SPYM");
   const live = quote && (quote.date > settled[0] || (quote.date === settled[0] && finite(quote.sessionEnd) && quote.time >= quote.sessionEnd - 60000))
     ? quote : null;
   const date = live?.date ?? settled[0];
   const price = live?.price ?? settled[1];
   const high = rollingHigh(rows, date);
-  return {rows, date, price, high, time: live?.time, value: high ? Math.min(0, pct(price, high[1])) : NaN};
+  return {rows, source, date, price, high, time: live?.time, value: high ? Math.min(0, pct(price, high[1])) : NaN};
 }
 
 function renderContext() {
-  const {value} = spymDrawdown();
+  const {value} = etfDrawdown();
   highlight("spym-drawdown", percentage(value), value);
   for (const size of [50, 200]) {
     const data = state.context["BREADTH" + size];
@@ -350,30 +383,67 @@ function fetchFiveDays(key) {
   return request;
 }
 
-async function refreshFiveDayChart() {
-  const request = fetchFiveDays("SPYM");
-  if (state.range === "5") renderChart();
+async function refreshFiveDayChart(symbol=state.symbol) {
+  const request = fetchFiveDays(symbol);
+  if (state.symbol===symbol && state.range==="5") renderChart();
   await request;
-  if (state.range === "5") renderChart();
+  if (state.symbol===symbol && state.range==="5") renderChart();
 }
 
-async function refreshSpymHistory() {
-  const date = liveQuote("SPYM")?.date ?? eastDay.format(Date.now());
-  if (!canFetchMarket || spymHistoryRequestDate === date) return;
-  spymHistoryRequestDate = date;
-  try {
-    const response = await fetch(api + "/api/market?scope=detail&key=SPYM",
-      {cache: "no-store", signal: AbortSignal.timeout(20000)});
-    if (!response.ok) throw new Error("日线请求失败");
-    const {detail} = await response.json();
-    const history = detail?.history;
-    if (!Array.isArray(history?.rows) || !history.rows.length) throw new Error("日线暂不可用");
-    if (last(history.rows)[0] >= (last(spymDailyHistory?.rows || [])?.[0] || "")) spymDailyHistory = history;
-    if (acceptQuote(detail?.quote)) recordCheck("SPYM", detail.quote, null, new Date().toISOString());
-    render();
-  } catch {
-    if (spymHistoryRequestDate === date) spymHistoryRequestDate = null;
-  }
+function fetchEtfQuote(symbol) {
+  if (etfQuoteRequests.has(symbol)) return etfQuoteRequests.get(symbol);
+  const query = new URLSearchParams({scope:"spym",key:symbol});
+  const request = fetch(api+"/api/market?"+query,{cache:"no-store",signal:AbortSignal.timeout(20000)})
+    .then(async response=>{
+      if (!response.ok) return "failed";
+      const payload = await response.json();
+      return recordCheck(symbol,payload.quotes?.[symbol],null,payload.checkedAt ?? new Date().toISOString());
+    })
+    .catch(()=>"failed")
+    .finally(()=>etfQuoteRequests.delete(symbol));
+  etfQuoteRequests.set(symbol,request);
+  return request;
+}
+
+function fetchEtfHistory(symbol,force) {
+  const date = eastDay.format(Date.now());
+  const previous = etfHistoryRequests.get(symbol);
+  if (previous?.pending) return previous.pending;
+  if (!force && previous?.date===date) return null;
+  const query = new URLSearchParams({scope:"detail",key:symbol});
+  const request = {date:null};
+  request.pending = fetch(api+"/api/market?"+query,{cache:"no-store",signal:AbortSignal.timeout(20000)})
+    .then(async response=>{
+      if (!response.ok) return null;
+      const {key,detail} = await response.json();
+      if (key!==symbol) return null;
+      if (validDailyRows(detail?.history?.rows,true) && detail.history.rows.length) {
+        const existing = etfDailyHistory.get(symbol);
+        if (!existing || last(detail.history.rows)[0]>=last(existing.rows)[0]) etfDailyHistory.set(symbol,detail.history);
+        request.date = date;
+      }
+      return acceptQuote(detail?.quote) ? recordCheck(symbol,detail.quote,null,new Date().toISOString()) : null;
+    })
+    .catch(()=>null)
+    .finally(()=>{
+      request.pending = null;
+    });
+  etfHistoryRequests.set(symbol,request);
+  return request.pending;
+}
+
+async function refreshFocusEtf(symbol, force=false) {
+  const history = fetchEtfHistory(symbol,force);
+  const repaint = () => { if (symbol===state.symbol) render(); };
+  const quote = (history ?? Promise.resolve(null)).then(status=>status==="ok" ? status : fetchEtfQuote(symbol))
+    .then(status=>{
+      state.sourceChecks[symbol] = status;
+      repaint();
+    });
+  const trend = fetchTrendHistory(symbol,force).then(repaint);
+  const five = state.range==="5" ? refreshFiveDayChart(symbol) : null;
+  if (symbol===state.symbol) renderChart();
+  await Promise.all([quote,trend,five]);
 }
 
 function dateLabel(row) {
@@ -386,7 +456,7 @@ function pointTimestamp(row, dailyLabel = "美东交易日") {
   return row[0] + " · " + dailyLabel;
 }
 
-const spymChart = {plot: null, selected: null};
+const focusChart = {plot: null, selected: null};
 
 function drawPlot(target,rows,options = {}) {
   return drawMarketPlot(target,rows,{
@@ -396,27 +466,28 @@ function drawPlot(target,rows,options = {}) {
   });
 }
 
-function showSpymPoint() {
-  plotPoint(spymChart, byId("chart-readout"), n => "$" + decimal(n));
+function showFocusPoint() {
+  plotPoint(focusChart, byId("chart-readout"), n => "$" + decimal(n));
 }
 
 function renderChart() {
-  const quote = liveQuote("SPYM");
-  const trend = trendReading(trendHistory.get("SPYM"), quote);
+  const {symbol} = state;
+  const quote = liveQuote(symbol);
+  const trend = trendReading(trendHistory.get(symbol), quote);
   const adjusted = trend.rows.length > 0;
-  const rows = adjusted ? trend.rows : withDailyQuote(historical("SPYM").rows, quote);
+  const rows = adjusted ? trend.rows : withDailyQuote(historical(symbol).rows, quote);
   const intraday = state.range === "day";
   const sessions = state.range === "5";
-  const active = intraday ? quote?.bars || [] : sessions ? mergedFiveDayRows("SPYM", quote) : trendRange(rows, state.range);
+  const active = intraday ? quote?.bars || [] : sessions ? mergedFiveDayRows(symbol, quote) : trendRange(rows, state.range);
   const candleButton = document.querySelector('[data-mode="candle"]');
-  const loading = sessions && fiveDayRequests.has("SPYM");
+  const loading = sessions && fiveDayRequests.has(symbol);
   candleButton.disabled = !loading && !active.some(hasOHLC);
-  if (candleButton.disabled && state.mode === "candle") {
+  if (active.length && candleButton.disabled && state.mode === "candle") {
     state.mode = "line";
     candleButton.setAttribute("aria-pressed", "false");
     document.querySelector('[data-mode="line"]').setAttribute("aria-pressed", "true");
   }
-  const base = intraday && quote ? previousClose("SPYM", quote) : null;
+  const base = intraday && quote ? previousClose(symbol, quote) : null;
   const daily = !intraday && !sessions;
   byId("spym-trend-switches").hidden = !daily || !adjusted;
   const price = value => finite(value) ? "$" + decimal(value) : "—";
@@ -432,15 +503,16 @@ function renderChart() {
     : sessions ? "美东时间 · 最近 5 个交易日 · 5 分钟"
     : adjusted ? "USD · 分红和拆股复权 · 日线 SMA"
     : "USD · 未复权日线快照" + (active.length ? " · " + active[0][0] + " – " + active.at(-1)[0] : ""));
+  const awaiting = Boolean(etfHistoryRequests.get(symbol)?.pending || etfQuoteRequests.has(symbol));
   htmlText("chart-empty", sessions ? (loading ? "正在读取 5 日分时…" : "5 日分时暂不可用。")
-    : intraday ? "分时数据暂不可用，可查看日线。" : "此区间暂无行情。");
-  spymChart.plot = drawPlot(byId("price-chart"), active, {
+    : intraday ? awaiting ? "正在获取 "+symbol+" 分时行情…" : "分时数据暂不可用，可查看日线。" : "此区间暂无行情。");
+  focusChart.plot = drawPlot(byId("price-chart"), active, {
     candle: state.mode === "candle", base, sessions,
     history: daily ? rows : active,
     overlays: daily && adjusted ? trendOverlays(trend, active, state.mode === "candle") : [],
   });
-  byId("chart-empty").hidden = Boolean(spymChart.plot);
-  showSpymPoint();
+  byId("chart-empty").hidden = Boolean(focusChart.plot);
+  showFocusPoint();
   renderTable(active);
 }
 
@@ -450,7 +522,7 @@ function renderTable(rows) {
     const at = finite(timestamp) ? timestamp : date;
     return '<tr><th scope="row">' + (finite(at) ? easternTimestamp(at) : date) + '</th>' + cells + '</tr>';
   }).join("");
-  byId("history-table").innerHTML = '<table class="history-table" aria-label="SPYM 行情数据"><thead><tr><th scope="col">美东时间</th><th scope="col">开盘</th><th scope="col">最高</th><th scope="col">最低</th><th scope="col">收盘</th></tr></thead><tbody>'
+  byId("history-table").innerHTML = '<table class="history-table" aria-label="'+state.symbol+' 行情数据"><thead><tr><th scope="col">美东时间</th><th scope="col">开盘</th><th scope="col">最高</th><th scope="col">最低</th><th scope="col">收盘</th></tr></thead><tbody>'
     + (entries || '<tr><td colspan="5">暂无数据</td></tr>') + '</tbody></table>';
 }
 
@@ -671,12 +743,20 @@ function renderStatus() {
   status.hidden = status.textContent === "";
 }
 
-let lastTrendSnapshot;
+let renderedSnapshot;
 
 function render() {
-  if (state.data?.trend?.SPYM !== lastTrendSnapshot) {
-    lastTrendSnapshot = state.data?.trend?.SPYM;
-    setTrendHistory("SPYM", lastTrendSnapshot);
+  if (state.data !== renderedSnapshot) {
+    renderedSnapshot = state.data;
+    for (const symbol of Object.keys(focusEtfs)) {
+      setTrendHistory(symbol,renderedSnapshot?.trend?.[symbol]);
+      const cached = renderedSnapshot?.etfCharts?.[symbol];
+      if (!state.live[symbol] || cached?.quote?.time>state.live[symbol].time) {
+        recordCheck(symbol,cached?.quote,null,renderedSnapshot?.checkedAt);
+      }
+      const chart = cached?.fiveDays;
+      if (chart?.rows?.length && chart.asOf>(fiveDayData.get(symbol)?.asOf ?? 0)) fiveDayData.set(symbol,chart);
+    }
   }
   for (const [key, data] of Object.entries(state.data?.breadth ?? {})) {
     const known = state.context[key];
@@ -691,11 +771,13 @@ function render() {
   renderChart();
 }
 
+function validDailyRows(rows,ordered=false) {
+  return Array.isArray(rows) && rows.every((row,i)=>Array.isArray(row)
+    && /^\d{4}-\d{2}-\d{2}$/.test(row[0]) && finite(row[1]) && (!ordered || !i || row[0]>rows[i-1][0]));
+}
+
 function viable(data) {
-  return data?.version === 1 && !!data.series && required.every(key => {
-    const rows = data.series[key]?.rows;
-    return Array.isArray(rows) && rows.every(r => Array.isArray(r) && /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && finite(r[1]));
-  });
+  return data?.version===1 && !!data.series && required.every(key=>validDailyRows(data.series[key]?.rows));
 }
 
 function acceptQuote(quote) {
@@ -709,12 +791,20 @@ const filePage = location.protocol === "file:";
 const missingPagesApi = /(?:^|\.)github\.io$/i.test(location.hostname || "") && !configuredApi;
 const canFetchMarket = filePage ? /^https:\/\//i.test(configuredApi || "") : !missingPagesApi;
 
+function outsideKnownSession(saved,quote) {
+  return saved?.date===quote.date && finite(saved.sessionEnd) && quote.time>saved.sessionEnd;
+}
+
 function recordCheck(key, quote, observation, fetchedAt) {
   if (acceptQuote(quote)) {
     const saved = liveQuote(key);
     const marketDate = last(historical(key).rows)?.[0] || "";
-    if (quote.date < marketDate || (saved && quote.time < saved.time)) return "failed";
-    state.live[key] = {...quote, fetchedAt};
+    if (quote.date<marketDate || (saved && quote.time<saved.time) || outsideKnownSession(saved,quote)) return "failed";
+    const carryBars = saved?.date===quote.date && saved.bars?.length
+      && (!quote.bars?.length || quote.interval>saved.interval);
+    state.live[key] = carryBars ? {...quote,bars:saved.bars,interval:saved.interval,
+      sessionStart:quote.sessionStart ?? saved.sessionStart,sessionEnd:quote.sessionEnd ?? saved.sessionEnd,
+      open:quote.open ?? saved.open,high:quote.high ?? saved.high,low:quote.low ?? saved.low,fetchedAt} : {...quote,fetchedAt};
     return "ok";
   }
   const sample = Array.isArray(observation?.rows) && last(observation.rows);
@@ -765,14 +855,28 @@ async function refresh(forceContext = false) {
       Object.assign(state.sourceChecks, checks);
       render();
     });
-    requests.push(refreshContext(forceContext), fetchTrendHistory("SPYM", forceContext).then(renderChart));
-    if (state.range === "5") requests.push(refreshFiveDayChart());
+    requests.push(refreshContext(forceContext),refreshFocusEtf(state.symbol,forceContext));
     await Promise.all(requests);
-    if (state.range === "month") await refreshSpymHistory();
     document.dispatchEvent(new Event("market-refreshed"));
   } finally {
     button.disabled = false;
   }
+}
+
+for (const button of document.querySelectorAll("[data-quote-symbol]")) {
+  button.addEventListener("click",()=>{
+    const symbol = button.dataset.quoteSymbol;
+    if (symbol===state.symbol || !Object.hasOwn(focusEtfs,symbol)) return;
+    state.symbol = symbol;
+    focusChart.selected = null;
+    try {
+      localStorage.setItem(focusStorageKey,symbol);
+    } catch {
+      // Switching still works for the current visit.
+    }
+    render();
+    if (canFetchMarket) refreshFocusEtf(symbol);
+  });
 }
 
 for (const type of ["range", "mode"]) {
@@ -780,11 +884,10 @@ for (const type of ["range", "mode"]) {
   for (const button of buttons) {
     button.addEventListener("click", () => {
       state[type] = button.dataset[type];
-      spymChart.selected = null;
+      focusChart.selected = null;
       for (const peer of buttons) peer.setAttribute("aria-pressed", peer === button ? "true" : "false");
       if (state.range === "5" && type === "range") refreshFiveDayChart();
       else renderChart();
-      if (state.range === "month" && type === "range") refreshSpymHistory();
     });
   }
 }
@@ -792,7 +895,7 @@ const chart = byId("price-chart");
 initTrendSwitches(byId("spym-trend-switches"), mainTrendWindows, renderChart);
 initTrendSwitches(byId("history-trend-switches"), trendWindows, renderChart);
 
-bindPlot(chart, spymChart, showSpymPoint);
+bindPlot(chart, focusChart, showFocusPoint);
 new ResizeObserver(() => renderChart()).observe(chart);
 
 const theme = byId("theme");

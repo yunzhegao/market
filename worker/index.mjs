@@ -20,9 +20,10 @@ async function cachedCrypto(key, load) {
   }
 }
 
-const stocks = new Set(["SPYM", "SPY", "RSP", "IWM", "QQQ", "HYG", "JNK", "KRE"]);
+const focusEtfs = new Set(["SPYM","SPY","VOO","QQQ","QQQM"]);
+const stocks = new Set([...focusEtfs,"RSP","IWM","HYG","JNK","KRE"]);
 const market = {
-  SPYM: "SPYM", VIX: "^VIX", SPY: "SPY", RSP: "RSP", IWM: "IWM", QQQ: "QQQ",
+  SPYM: "SPYM", VIX: "^VIX", SPY: "SPY", VOO: "VOO", RSP: "RSP", IWM: "IWM", QQQ: "QQQ", QQQM: "QQQM",
   HYG: "HYG", JNK: "JNK", KRE: "KRE", DXY: "DX-Y.NYB", GOLD: "GC=F", WTI: "CL=F",
 };
 const fred = {OAS: "BAMLH0A0HYM2", IGOAS: "BAMLC0A0CM", DGS3MO: "DGS3MO", DGS2: "DGS2", DGS5: "DGS5", DGS10: "DGS10", DGS30: "DGS30"};
@@ -114,7 +115,7 @@ async function yahooSymbolChart(symbol, hostname, interval, range, includePrePos
 const yahooHosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
 
 async function fromYahoo(key, hostname, detailed) {
-  const interval = key === "SPYM" ? 1 : 5;
+  const interval = key==="SPYM" || (detailed && focusEtfs.has(key)) ? 1 : 5;
   const result = await yahooChart(key, hostname, interval + "m", "1d");
   return yahooReading(result, key, interval, detailed);
 }
@@ -189,8 +190,10 @@ function dailyRows(chart, key, latest) {
 async function getHistory(key, latest) {
   for (const host of yahooHosts) {
     try {
-      const result = await yahooChart(key, host, "1d", "3mo");
-      const rows = dailyRows(result, key, latest);
+      const extended = focusEtfs.has(key);
+      const result = await yahooChart(key, host, "1d", extended ? "2y" : "3mo");
+      const full = dailyRows(result, key, latest);
+      const rows = extended ? full.slice(-310) : full;
       if (rows.length) return {source: "yahoo", rows};
     } catch {
       // Try the other feed before retaining the local history.
@@ -210,25 +213,8 @@ function eastWallTime(stamp) {
 }
 
 async function fromNasdaq(key) {
-  const resource = key === "SPYM" ? "chart" : "info";
-  const url = "https://api.nasdaq.com/api/quote/" + key + "/" + resource + "?assetclass=etf";
+  const url = "https://api.nasdaq.com/api/quote/" + key + "/info?assetclass=etf";
   const {data} = await upstream(url, "json", {Referer: "https://www.nasdaq.com/"});
-  if (key === "SPYM") {
-    const points = (data?.chart ?? []).filter(p => finite(p.x) && finite(p.y) && p.y > 0);
-    const endpoint = last(points);
-    if (!endpoint) throw new Error("Nasdaq chart unavailable");
-    const date = new Date(endpoint.x).toISOString().slice(0, 10);
-    const wallDay = Date.parse(date + "T00:00:00Z");
-    const sessionStart = eastWallTime(wallDay + 570 * 60000);
-    const time = eastWallTime(endpoint.x);
-    const bars = points.filter(p => p.x >= wallDay + 570 * 60000 && p.x <= wallDay + 960 * 60000)
-      .map(p => [eastWallTime(p.x), p.y]);
-    if (!bars.length) throw new Error("regular-session data unavailable");
-    const prices = bars.map(row => row[1]);
-    return {price: last(bars)[1], date, time: Math.min(time, last(bars)[0]), previous: price(data.previousClose),
-      source: "nasdaq", bars, sessionStart, sessionEnd: eastWallTime(wallDay + 960 * 60000), interval: 1,
-      open: bars[0][1], high: Math.max(...prices), low: Math.min(...prices), volume: price(data.volume)};
-  }
   const quote = data?.primaryData;
   const match = quote?.lastTradeTimestamp?.match(/^([A-Za-z]{3}) (\d{1,2}), (\d{4}) (\d{1,2}):(\d{2}) (AM|PM) ET$/);
   const current = price(quote?.lastSalePrice);
@@ -241,14 +227,19 @@ async function fromNasdaq(key) {
 }
 
 async function getQuote(key, detailed = false) {
+  const wantBars = key==="SPYM" || (detailed && focusEtfs.has(key));
+  let reading = null;
   for (const host of yahooHosts) {
     try {
-      const quote = await fromYahoo(key, host, detailed);
-      if (key !== "SPYM" || quote.bars.length) return quote;
+      const quote = await fromYahoo(key,host,detailed);
+      if (!wantBars || quote.bars?.length) return quote;
+      if (!reading || quote.time>reading.time) reading = quote;
     } catch {
       // Try another public source.
     }
   }
+  if (reading) return reading;
+  // Nasdaq's full-day chart does not identify the regular close on shortened sessions.
   if (stocks.has(key)) return fromNasdaq(key);
   throw new Error("quote sources unavailable");
 }
@@ -1133,8 +1124,11 @@ export default {
       return Response.json({key, detail}, {status: detail ? 200 : 503, headers});
     }
     let quotes = {}, observations = {};
-    if (scope === "spym") quotes = await gather(["SPYM"], getQuote);
-    else if (scope === "indices") quotes = await gather(["VIX", "SPY", "RSP", "IWM", "QQQ"], getQuote);
+    if (scope === "spym") {
+      const key = url.searchParams.get("key") ?? "SPYM";
+      if (!focusEtfs.has(key)) return Response.json({error:"indicator"},{status:400,headers});
+      quotes = await gather([key],symbol=>getQuote(symbol,true));
+    } else if (scope === "indices") quotes = await gather(["VIX", "SPY", "RSP", "IWM", "QQQ"], getQuote);
     else if (scope === "cross") quotes = await gather(["HYG", "JNK", "KRE", "DXY", "GOLD", "WTI"], getQuote);
     else if (scope === "observations") observations = await gather(["OAS", "IGOAS", "DGS10", "FEAR"], key => key === "FEAR" ? getFear() : getFred(key));
     else return Response.json({error: "scope"}, {status: 400, headers});

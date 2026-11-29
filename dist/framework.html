@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SPYM 收盘走势与美股五项市场信号。">
+  <meta name="description" content="SPYM、SPY、VOO、QQQ、QQQM 行情与美股市场信号。">
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>回调观察框架 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=grid-3">
+  <link rel="stylesheet" href="./assets/styles.css?v=etf-1">
   <script defer src="./assets/live-config.js"></script>
-  <script defer src="./assets/initial-data.js?v=trend-1"></script>
+  <script defer src="./assets/initial-data.js?v=etf-1"></script>
   <script defer src="./assets/initial-live.js"></script>
   <script defer src="./assets/daily-observations.js"></script>
   <script defer src="./assets/market-plot.js"></script>
   <script defer src="./assets/market-trend.js"></script>
-  <script defer src="./assets/app.js?v=grid-3"></script>
-  <script defer src="./assets/indicators.js?v=trend-1"></script>
+  <script defer src="./assets/app.js?v=etf-1"></script>
+  <script defer src="./assets/indicators.js?v=etf-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -53,9 +53,18 @@
     <section class="quote-card panel" aria-labelledby="quote-title">
       <div class="quote-info">
         <div class="quote-main">
-          <div class="quote-name"><h2 id="quote-title"><button class="indicator-trigger" type="button" data-indicator="SPYM" aria-haspopup="dialog">SPYM</button></h2><span class="subtle-link">NYSE Arca</span></div>
+          <div class="quote-heading">
+            <div class="quote-name"><h2 id="quote-title"><button class="indicator-trigger" id="quote-symbol" type="button" data-indicator="SPYM" aria-haspopup="dialog">SPYM</button></h2><span class="subtle-link" id="quote-exchange">NYSE Arca</span></div>
+            <div class="segments quote-symbols" role="group" aria-label="切换主行情 ETF">
+              <button type="button" data-quote-symbol="SPYM" aria-pressed="true">SPYM</button>
+              <button type="button" data-quote-symbol="SPY" aria-pressed="false">SPY</button>
+              <button type="button" data-quote-symbol="VOO" aria-pressed="false">VOO</button>
+              <button type="button" data-quote-symbol="QQQ" aria-pressed="false">QQQ</button>
+              <button type="button" data-quote-symbol="QQQM" aria-pressed="false">QQQM</button>
+            </div>
+          </div>
           <div class="quote-value"><div class="quote-price" id="spym-price">—</div><div class="quote-move" id="spym-move">—</div></div>
-          <p class="quote-date" title="SPYM 使用常规交易时段报价。组合分析单独标注盘后估值。"><span id="spym-date">美东收盘</span><span id="spym-age" class="data-age" hidden></span></p>
+          <p class="quote-date" title="主行情使用常规交易时段报价。组合分析单独标注盘后估值。"><span id="spym-date">美东收盘</span><span id="spym-age" class="data-age" hidden></span></p>
         </div>
         <dl class="quote-stats">
           <div><dt>前收</dt><dd id="spym-prev">—</dd></div>
@@ -237,7 +246,7 @@
     <div class="dialog-header"><h2 id="method-title">数据口径与来源</h2><form method="dialog"><button class="close-button" aria-label="关闭">×</button></form></div>
     <div class="dialog-body method">
       <p>顶部同时显示北京时间与美东时间。报价时间和分时图使用美东时间。「多久前」按实际报价时间计算，只有日期的日度指标按美东日历日计算。核对未完成的来源可在顶部请求时间的提示中查看。页面打开、恢复可见或点击刷新时请求最新数据，页面可见时每分钟刷新。报价可能延迟，信用利差、国债收益率和恐贪以各自发布频率为准。</p>
-      <p>SPYM 分时图使用美股常规时段的 1 分钟报价，横轴只到最近一笔，虚线是前收参考。5 日图显示最近五个交易日的 5 分钟行情，每日之间省略非交易时段。1 月图使用未复权日线，盘中末点和当日 K 线随报价更新。近月涨跌与近 30 个自然日内首个观测值比较。52 周回撤用最新 SPYM 报价对比过去 364 天的最高收盘价。达到或超过这个高点时，回撤显示为 0%。</p>
+      <p>主行情分时图使用所选 ETF 的美股常规时段报价，虚线表示前收。5 日图显示最近五个交易日的 5 分钟行情，省略非交易时段。日线均线及乖离率采用分红和拆股复权口径。近月涨跌与近 30 个自然日内首个收盘值比较。52 周回撤将所选 ETF 的最新常规时段价格与过去 364 天的最高收盘价比较，达到或超过该高点时显示为 0%。</p>
       <p>RSP / SPY 衡量等权相对表现。「站上 50 日线」来自 DeanFi 的标普 500 成分股统计，近 5 日变化以百分点计，与 5 个交易日前比较。IWM 跟踪小盘股。<a href="https://finviz.com/map.ashx?t=sec" target="_blank" rel="noopener noreferrer">标普 500 成分股热力图</a></p>
       <p>VIX 衡量标普 500 期权隐含的未来 30 天波动。VIX / VIX3M 采用 Cboe 同日收盘值，高于 1 表示短期隐含波动高于三个月隐含波动。CNN 恐贪指数包含 VIX 和高收益债需求。小折线显示最近最多 20 个观测点。</p>
       <p>信用利差和国债收益率使用 FRED 观测日。信用卡片的「近 5 点」指最近五个观测值首尾之差。黄金和 WTI 是连续期货报价，可能受换月影响。</p>

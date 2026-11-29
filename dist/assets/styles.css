@@ -416,3 +416,7 @@ dialog::backdrop {background:#15213265}
 .spark-axis-reference {color:var(--ink);font-weight:650}
 .spark-references {display:flex;flex-wrap:wrap;gap:.12rem .45rem;text-align:left;color:var(--muted);font-size:.62rem;line-height:1.2}
 :is(.signal-breadth,.signal-credit) .context-metric :is(strong,small) {margin-inline-start:.26rem}
+
+.quote-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.35rem .55rem}
+.quote-symbols {max-width:100%;flex-wrap:wrap}
+.quote-symbols button {font-variant-numeric:tabular-nums}

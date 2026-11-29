@@ -1,7 +1,7 @@
 "use strict";
 
 const indicatorDefinitions = {
-  DRAWDOWN: ["SPYM · 52 周回撤", "用最新报价除以前 52 周内的最高日收盘价。达到或超过这个收盘高点时，回撤为 0%。", "%"],
+  DRAWDOWN: ["52 周回撤", "用最新报价除以前 52 周内的最高日收盘价。达到或超过这个收盘高点时，回撤为 0%。", "%"],
   BREADTH50: ["标普 500 · 站上 50 日均线的比例", "DeanFi 统计收盘价站上各自 50 日均线的标普 500 成分股比例。盘中读数以数据源最近一批更新为准。", "%"],
   BREADTH200: ["标普 500 · 站上 200 日均线的比例", "DeanFi 统计价格站上各自 200 日均线的标普 500 成分股比例。", "%"],
   VIXTERM: ["VIX / VIX3M · 波动率期限结构", "Cboe 同一交易日的 VIX 收盘值除以 VIX3M 收盘值。高于 1 表示 30 天隐含波动率高于 3 个月。", "倍"],
@@ -13,8 +13,10 @@ const indicatorDefinitions = {
   IGOAS: ["美国投资级公司债信用利差", "ICE BofA 投资级公司债相对于基准国债曲线的期权调整后利差。", "bp"],
   RSP: ["RSP · 标普 500 等权 ETF", "跟踪标普 500 等权指数，成分股在定期再平衡时采用相同权重。", "USD"],
   SPY: ["SPY · 标普 500 ETF", "跟踪市值加权的标普 500 指数，反映美国大盘股的整体表现。", "USD"],
+  VOO: ["VOO · 标普 500 ETF", "Vanguard 发行的 ETF，跟踪市值加权的标普 500 指数。", "USD"],
   IWM: ["IWM · 罗素 2000 ETF", "跟踪罗素 2000 指数，用来观察美国小盘股。", "USD"],
   QQQ: ["QQQ · 纳斯达克 100 ETF", "跟踪纳斯达克 100 指数，覆盖纳斯达克上市的大型非金融公司。", "USD"],
+  QQQM: ["QQQM · 纳斯达克 100 ETF", "Invesco 发行的 ETF，跟踪纳斯达克 100 指数。", "USD"],
   HYG: ["HYG · 高收益公司债 ETF", "跟踪美元计价高收益公司债。基金价格同时受到利率和信用风险变化影响。", "USD"],
   JNK: ["JNK · 高收益债 ETF", "跟踪美元高收益公司债指数，可与 HYG 一起观察高收益债价格。", "USD"],
   KRE: ["KRE · 美国区域银行 ETF", "跟踪美国区域银行板块。可作为观察区域银行股票表现的参考。", "USD"],
@@ -34,6 +36,10 @@ const modeButtons = [...detailDialog.querySelectorAll("[data-detail-mode]")];
 const keyTip = byId("indicator-tip");
 
 function indicatorDefinition(key) {
+  if (key==="DRAWDOWN") {
+    const [title,description,unit] = indicatorDefinitions.DRAWDOWN;
+    return [state.symbol+" · "+title,description,unit];
+  }
   return Object.hasOwn(indicatorDefinitions,key) ? indicatorDefinitions[key]
     : [key + " · 日线趋势", "采用按拆股和分红复权的日线。乖离率以最近已收盘的同口径价格计算。",
       trendHistory.get(key)?.currency ?? ""];
@@ -67,7 +73,7 @@ function ratioRows(left, right) {
 
 function recentQuote(primary, fetched) {
   if (!acceptQuote(fetched)) return primary;
-  if (primary && primary.date > fetched.date) return primary;
+  if (primary && (primary.date>fetched.date || outsideKnownSession(primary,fetched))) return primary;
   if (primary && primary.time > fetched.time) {
     return {...fetched, ...primary};
   }
@@ -83,7 +89,7 @@ function historicalRows(key, fetched) {
 
 function contextModel(key) {
   if (key === "DRAWDOWN") {
-    const latest = spymDrawdown();
+    const latest = etfDrawdown();
     if (!latest.date || !finite(latest.value)) return {rows: [], bars: [], value: NaN};
     const daily = monthRows(latest.rows).flatMap(row => {
       const high = rollingHigh(latest.rows, row[0]);
@@ -155,9 +161,12 @@ function modelTime(key, model) {
 }
 
 function sourceLinks(key) {
-  if (key === "DRAWDOWN") return state.context.DRAWDOWN?.source === "nasdaq"
-    ? [["Nasdaq · SPYM 历史行情", "https://www.nasdaq.com/market-activity/etf/spym/historical"]]
-    : [["Yahoo Finance · SPYM 历史行情", "https://finance.yahoo.com/quote/SPYM/history/"]];
+  if (key==="DRAWDOWN") {
+    const {symbol} = state;
+    return etfDrawdown().source==="nasdaq"
+      ? [["Nasdaq · "+symbol+" 历史行情","https://www.nasdaq.com/market-activity/etf/"+symbol.toLowerCase()+"/historical"]]
+      : [["Yahoo Finance · "+symbol+" 历史行情","https://finance.yahoo.com/quote/"+symbol+"/history/"]];
+  }
   if (isBreadthAverage(key)) return [
     ["DeanFi · 历史数据", "https://github.com/DeanFinancials/deanfi-data/blob/main/advance-decline/ma_percentage_historical.json"],
     ["StockCharts · 指标说明", "https://chartschool.stockcharts.com/table-of-contents/market-indicators/percent-above-moving-average"],
@@ -281,7 +290,7 @@ function renderDetail() {
     overlays: adjusted && !intraday ? trendOverlays(reading, active, detailView.mode === "candle") : [],
     axisFormat: value => decimal(unit === "bp" ? value * 100 : value, unit === "比率" ? 4 : unit === "bp" || unit === "分" ? 0 : 2)});
   const format = unit === "比率" ? "RSP / SPY 价格比" : key === "GOLD" ? "USD／金衡盎司" : key === "WTI" ? "USD／桶" : unit;
-  const period = key === "DRAWDOWN" ? "日线回撤 · 当前点随 SPYM 更新"
+  const period = key === "DRAWDOWN" ? "日线回撤 · 当前点随 "+state.symbol+" 更新"
     : key === "VIXTERM" ? "同日收盘" : range === "day" ? "美东分时" + (finite(model.interval) ? " · " + model.interval + " 分钟" : "")
     : sessions ? "最近 5 个交易日 · 5 分钟" : observed ? "日度观测" : adjusted ? "分红和拆股复权 · 日线 SMA" : "未复权日线";
   htmlText("indicator-legend", period + " · " + format + (finite(base) ? " · 颜色对比前收，虚线为前收" : " · 颜色对比前一观测值"));
@@ -420,7 +429,7 @@ function placeTip(trigger, event) {
 
 function showTip(trigger, event, observation) {
   const key = trigger.dataset.indicator;
-  const [title, description] = indicatorDefinitions[key];
+  const [title, description] = indicatorDefinition(key);
   if (tipTrigger !== trigger) {
     hideTip();
     tipTrigger = trigger;
