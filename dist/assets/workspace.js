@@ -94,6 +94,32 @@ function quoteStamp(quote, session) {
   return [time,detail].filter(Boolean).join(" · ");
 }
 
+const listingCountries = {
+  TO:"CA",V:"CA",NE:"CA",MX:"MX",L:"GB",DE:"DE",F:"DE",PA:"FR",SW:"CH",MI:"IT",AS:"NL",BR:"BE",MC:"ES",
+  ST:"SE",OL:"NO",CO:"DK",HE:"FI",VI:"AT",IR:"IE",WA:"PL",LS:"PT",AT:"GR",IS:"TR",
+  T:"JP",KS:"KR",KQ:"KR",TW:"TW",TWO:"TW",HK:"HK",SS:"CN",SZ:"CN",BJ:"CN",
+  SA:"BR",BA:"AR",SN:"CL",LM:"PE",CL:"CO",SI:"SG",JK:"ID",KL:"MY",BK:"TH",VN:"VN",NS:"IN",BO:"IN",
+  SR:"SA",PS:"PH",AX:"AU",NZ:"NZ",TA:"IL",JO:"ZA",ME:"RU",CA:"EG",
+};
+const countriesByZone = {
+  "America/New_York":"US","America/Chicago":"US","America/Los_Angeles":"US","America/Toronto":"CA","America/Vancouver":"CA",
+  "Europe/London":"GB","Europe/Berlin":"DE","Europe/Paris":"FR","Europe/Zurich":"CH","Europe/Madrid":"ES",
+  "Asia/Singapore":"SG","Asia/Hong_Kong":"HK","Asia/Shanghai":"CN","Asia/Tokyo":"JP","Asia/Seoul":"KR","Asia/Taipei":"TW",
+  "Asia/Kolkata":"IN","Asia/Kuala_Lumpur":"MY","Asia/Bangkok":"TH","Asia/Jakarta":"ID","Asia/Manila":"PH",
+  "Africa/Cairo":"EG","Africa/Johannesburg":"ZA","Europe/Moscow":"RU","Australia/Sydney":"AU","Pacific/Auckland":"NZ",
+};
+const regionNames = new Intl.DisplayNames(["zh-CN"],{type:"region"});
+
+function listingCountry(symbol, reading) {
+  const parsed = symbol.includes(".") ? listingCountries[symbol.split(".").at(-1)] : null;
+  return parsed ?? countriesByZone[reading?.timezone]
+    ?? (!symbol.includes(".") || /^[A-Z]{1,6}\.[A-Z]$/.test(symbol) ? "US" : null);
+}
+
+function countryName(country) {
+  return ({CN:"中国内地",HK:"香港",TW:"台湾"})[country] ?? regionNames.of(country);
+}
+
 function markRequest(time = Date.now()) {
   const node = by("sync-time");
   node.hidden = false;

@@ -59,18 +59,18 @@ function realRiskBudget(series, limit, shock, exposure) {
 }
 
 function realRiskFields() {
-  return Object.fromEntries(["limit","shock","exposure"].map(key => [key, by("real-budget-" + key)]));
+  return Object.fromEntries(["limit","shock","exposure","add"].map(key => [key, by("real-budget-" + key)]));
 }
 
 function realRiskAssumptions(asOf) {
-  const {limit, shock, exposure} = realRiskFields();
+  const {limit, shock, exposure, add} = realRiskFields();
   if (!limit) {
     const settings = localRead(realRiskKey, {})[realRiskScope()] ?? {};
-    return {limit:(settings.limit ?? 0) / 100, shock:(settings.shock ?? 10) / 100,
+    return {limit:(settings.limit ?? 15) / 100, shock:(settings.shock ?? 10) / 100, add:settings.add ?? 0,
       exposure:asOf && settings.date === asOf ? settings.exposure : null};
   }
   const number = field => field?.validity.valid ? numberFromInput(field.value) : null;
-  return {limit:number(limit) / 100, shock:number(shock) / 100, exposure:number(exposure)};
+  return {limit:number(limit) / 100, shock:number(shock) / 100, exposure:number(exposure), add:number(add) ?? 0};
 }
 
 function realRiskMetrics(id, rows) {
@@ -79,30 +79,6 @@ function realRiskMetrics(id, rows) {
 
 function realRiskCurrency(value) {
   return fnum(value) ? fmt(value) + " " + portfolio.base : "—";
-}
-
-function renderRealBudget() {
-  if (!by("real-budget-limit")) return;
-  const series = realRiskView.result;
-  const {limit, shock, exposure} = realRiskAssumptions();
-  const result = realRiskBudget(series, limit, shock, exposure);
-  const {floor, headroom, stressedLoss, stressedDrawdown, newExposure, lossShortfall, atLimit} = result ?? {};
-  by("real-budget-date").textContent = series?.to ? "依据 " + series.to + " 核对净值" : "";
-  realRiskMetrics("real-budget-metrics", [
-    ["红线对应净值", realRiskCurrency(floor)], ["距红线可承受损失", realRiskCurrency(fnum(headroom) ? Math.max(0, headroom) : null)],
-    ["现有敞口情景损失", realRiskCurrency(stressedLoss)], ["冲击后参考回撤", performancePercent(stressedDrawdown)],
-    ["情景下理论可新增敞口", realRiskCurrency(newExposure)],
-  ]);
-  const status = by("real-budget-status");
-  status.classList.toggle("down", Boolean(atLimit || lossShortfall > .005));
-  if (series?.state !== "ready") status.textContent = "完成实盘净值与流水核对后可计算预算。";
-  else if (!result) status.textContent = "设置独立的实盘减仓红线后可计算。";
-  else if (atLimit) status.textContent = "核对净值已触及实盘减仓红线。";
-  else if (!(shock > 0 && shock <= 1)) status.textContent = "请输入大于 0%、不超过 100% 的情景跌幅。";
-  else if (!fnum(exposure) || exposure > series.latest.nav + .005) {
-    status.textContent = "填写核对日期已持有的受压市值，范围为 0 至该日净值。";
-  } else if (lossShortfall > .005) status.textContent = "现有敞口承受该冲击后会越过红线，情景损失超出预算 " + realRiskCurrency(lossShortfall) + "。";
-  else status.textContent = "情景下可新增敞口按核对日计算。";
 }
 
 function renderRealRiskChart() {
@@ -117,67 +93,82 @@ function showRealRiskPoint() {
   plotPoint(realRiskView, by("real-risk-readout"), value => fmt(value));
 }
 
-function renderRealRisk(book) {
-  if (!by("real-risk-status")) return;
-  const series = reconciledRiskSeries(book, portfolio.base);
-  const ready = series.state === "ready";
-  if (realRiskView.result?.to !== series.to || realRiskView.result?.base !== series.base) realRiskView.selected = null;
-  realRiskView.result = series;
-  const scope = realRiskScope();
-  const {limit, shock, exposure} = realRiskFields();
-  const settings = localRead(realRiskKey, {})[scope] ?? {};
-  if (scope !== realRiskView.settingsKey) {
-    limit.value = settings.limit ?? "";
-    shock.value = settings.shock ?? 10;
-  }
-  if (scope !== realRiskView.settingsKey || series.to !== realRiskView.asOf) {
-    exposure.value = series.to && series.to === settings.date ? settings.exposure ?? "" : "";
-  }
-  realRiskView.settingsKey = scope;
-  realRiskView.asOf = series.to;
-  exposure.disabled = !ready;
+function realRiskMessage(series) {
   const messages = {
-    coverage:"请在组合分析确认流水覆盖区间。",
+    coverage:"缺少同口径净值记录，请确认流水的覆盖区间。",
     checkpoints:"覆盖区间内需要至少两条已核对的 " + portfolio.base + " 全组合期末净值。",
     undated:"有外部出入金日期待核对。",
     flow:"请核对 " + series.date + " 的外部出入金金额及折合 " + portfolio.base + " 金额。",
-    sameDay:"还缺外部出入金入账当日的已核对期末净值（" + series.dates?.slice(0, 6).join("、") + "）。",
+    sameDay:"还缺外部出入金入账当日的已核对期末净值（" + series.dates?.slice(0,6).join("、") + "）。",
     valuation:"请核对 " + series.date + " 的净值和出入金，扣除净流量后的净值必须大于零。",
   };
-  by("real-risk-status").textContent = ready ? series.from + " – " + series.to + " · " + series.rows.length + " 条已核对净值"
+  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + " 条已核对净值"
     : messages[series.state];
-  const current = simulationAnalysis?.before;
-  const complete = current && current.validCount === current.values.length;
-  const basis = complete ? attributionTimes(current,true) : [];
-  by("real-risk-quote-basis").textContent = basis.length ? "当前估值 · " + basis.join(" · ") : "";
-  by("real-risk-quote-basis").hidden = !basis.length;
-  realRiskMetrics("real-risk-metrics", [
-    ["当前持仓估值", realRiskCurrency(complete ? current.nav : null)],
-    ["最新核对净值", realRiskCurrency(series.latest?.nav)],
-    ["净值指数高点", ready ? fmt(series.peak.value) + " · " + series.peak.date : "—"],
-    ["按当前资金折算的高点", realRiskCurrency(series.equivalentPeak)],
-    ["实盘当前回撤", performancePercent(series.latest?.drawdown)],
-    ["实盘观测最大回撤", performancePercent(series.maxDrawdown)],
-  ]);
+}
+
+function syncRealBudgetFields(series, force = false) {
+  const {limit, shock, exposure, add} = realRiskFields();
+  if (!limit) return;
+  const scope = realRiskScope();
+  const settings = localRead(realRiskKey,{})[scope] ?? {};
+  if (force || scope !== realRiskView.settingsKey) {
+    limit.value = settings.limit ?? 15;
+    shock.value = Math.max(0,Math.min(25,settings.shock ?? 10));
+    add.value = settings.add ?? 0;
+  }
+  if (force || scope !== realRiskView.settingsKey || series?.to !== realRiskView.asOf) {
+    exposure.value = series?.to && series.to === settings.date ? settings.exposure ?? "" : "";
+  }
+  realRiskView.settingsKey = scope;
+  realRiskView.asOf = series?.to;
+  exposure.disabled = series?.state !== "ready";
+}
+
+function renderRealRisk(book) {
+  const status = by("real-risk-status");
+  if (!status && !by("real-budget-limit")) return;
+  const series = reconciledRiskSeries(book,portfolio.base);
+  const ready = series.state === "ready";
+  if (realRiskView.result?.to !== series.to || realRiskView.result?.base !== series.base) realRiskView.selected = null;
+  realRiskView.result = series;
+  if (by("real-budget-limit")) {
+    syncRealBudgetFields(series);
+    renderRealBudget();
+  }
+  if (!status) return;
+  status.textContent = realRiskMessage(series);
+  by("real-risk-metrics").hidden = !ready;
   by("real-risk-series").hidden = !ready;
-  renderRealBudget();
-  if (ready) renderRealRiskChart();
+  if (!ready) return;
+  realRiskMetrics("real-risk-metrics", [
+    ["最新核对净值",realRiskCurrency(series.latest.nav)],
+    ["净值指数高点",fmt(series.peak.value) + " · " + series.peak.date],
+    ["折算净值高点",realRiskCurrency(series.equivalentPeak)],
+    ["实盘当前回撤",performancePercent(series.latest.drawdown)],
+    ["实盘观测最大回撤",performancePercent(series.maxDrawdown)],
+  ]);
+  renderRealRiskChart();
+}
+
+function realBudgetSettings() {
+  return Object.fromEntries(Object.entries(realRiskFields()).map(([name, field]) =>
+    [name,field?.validity.valid ? numberFromInput(field.value) : null]));
+}
+
+function saveRealBudgetSettings(settings) {
+  return localWrite(realRiskKey,{...localRead(realRiskKey,{}),[realRiskScope()]:settings});
 }
 
 function initRealRisk() {
   const panel = by("real-risk-series");
-  if (!panel) return;
-  panel.addEventListener("toggle", renderRealRiskChart);
-  const chart = by("real-risk-chart");
-  bindPlot(chart, realRiskView, showRealRiskPoint);
-  new ResizeObserver(renderRealRiskChart).observe(chart);
-  const fields = realRiskFields();
-  for (const input of Object.values(fields)) {
-    input.addEventListener("input", renderRealBudget);
-    input.addEventListener("change", () => {
-      const key = realRiskView.settingsKey;
-      const settings = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.validity.valid ? numberFromInput(field.value) : null]));
-      localWrite(realRiskKey, {...localRead(realRiskKey, {}), [key]:{...settings, date:realRiskView.asOf}});
-    });
+  if (panel) {
+    panel.addEventListener("toggle",renderRealRiskChart);
+    const chart = by("real-risk-chart");
+    bindPlot(chart,realRiskView,showRealRiskPoint);
+    new ResizeObserver(renderRealRiskChart).observe(chart);
+  }
+  for (const input of Object.values(realRiskFields()).filter(Boolean)) {
+    input.addEventListener("input",renderRealBudget);
+    input.addEventListener("change",() => saveRealBudgetSettings({...realBudgetSettings(),date:realRiskView.asOf}));
   }
 }

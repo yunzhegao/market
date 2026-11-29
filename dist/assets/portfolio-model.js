@@ -267,17 +267,26 @@ function orderSymbol(value, currency, classification) {
   return {symbol:inferredCoin && /^[A-Z0-9]{2,12}$/.test(code) && currency==="USD" ? code+"-USD" : symbol, inferredCoin};
 }
 
-function simulate(positions, orders) {
+function simulate(positions, orders, exchanges = [], rates = {}) {
   const after = positions.map(row => ({...row}));
   const errors = [], cashChanges = new Map(), funding = [];
   let incomplete = false;
   let executed = 0;
+  const accounts = new Set(positions.map(row => row.account));
+  const addCash = (account,currency,trade,exchange,fee) => {
+    const key = JSON.stringify([account,currency]);
+    const item = cashChanges.get(key) ?? {trade:0,exchange:0,fee:0};
+    item.trade += trade;
+    item.exchange += exchange;
+    item.fee += fee;
+    cashChanges.set(key,item);
+  };
   for (const order of orders) {
     const account = cleanText(order.account), currency = order.currency;
     const {symbol, inferredCoin} = orderSymbol(order.symbol, currency, order.classification);
     const [specifiedKind,specifiedBucket] = String(order.classification ?? "").split("/");
     const quantity = numberFromInput(order.quantity), price = numberFromInput(order.price), fee = numberFromInput(order.fee) ?? 0;
-    if (!["buy","sell"].includes(order.side) || !account || !symbol || !numeric(quantity) || !numeric(price) || !numeric(fee) || quantity <= 0 || price <= 0 || fee < 0 || !currencyValid(currency) || !symbolValid(symbol) || (inferredCoin && currency!=="USD")) {
+    if (!["buy","sell"].includes(order.side) || !accounts.has(account) || !symbol || !numeric(quantity) || !numeric(price) || !numeric(fee) || quantity <= 0 || price <= 0 || !numeric(quantity*price) || fee < 0 || !currencyValid(currency) || !symbolValid(symbol) || (inferredCoin && currency!=="USD")) {
       incomplete = true;
       errors.push("请补齐每笔操作的账户、方向、代码、数量和成交价。");
       continue;
@@ -305,23 +314,40 @@ function simulate(positions, orders) {
       const group = cryptoAsset({kind:type,symbol})?.bucket ?? other?.bucket
         ?? (Object.hasOwn(buckets,specifiedBucket) && specifiedBucket!=="cash" ? specifiedBucket : bucket);
       const sector = type === "stock" ? stockSectorValue(order.sector) || other?.sector : "";
-      after.push({account,currency,symbol,quantity,price:other?.price ?? price,previous:null,cost:price,
+      after.push({account,currency,symbol,quantity,price:other?.price ?? order.referencePrice ?? price,previous:null,cost:price,
         kind:type,bucket:group,...(sector ? {sector} : {}),
         name:other?.name || "",role:other?.role || "",available:true});
     }
-    const cashKey = JSON.stringify([account,currency]);
-    const delta = (isSell ? 1 : -1)*quantity*price-fee;
-    cashChanges.set(cashKey,(cashChanges.get(cashKey) ?? 0)+delta);
+    addCash(account,currency,(isSell ? 1 : -1)*quantity*price,0,fee);
+    executed++;
+  }
+  for (const exchange of exchanges) {
+    const {account,from,to} = exchange;
+    const amount = numberFromInput(exchange.amount), fee = numberFromInput(exchange.fee) ?? 0;
+    const rate = numberFromInput(exchange.rate) ?? fxFactor(rates,to,from,"now");
+    if (!accounts.has(account) || !currencyValid(from) || !currencyValid(to) || from === to
+      || !(amount > 0) || !(rate > 0) || !(fee >= 0) || !numeric(amount*rate)) {
+      incomplete = true;
+      errors.push("请核对换汇账户、币种、金额及汇率。");
+      continue;
+    }
+    addCash(account,from,0,-amount,fee);
+    addCash(account,to,0,amount*rate,0);
     executed++;
   }
   const projected = after.filter(row => row.kind !== "cash").map(row => ({...row}));
-  for (const [key,delta] of cashChanges) {
+  for (const row of positions) {
+    if (row.kind === "cash" && row.quantity > 0) addCash(row.account,row.currency,0,0,0);
+  }
+  for (const [key,{trade,exchange,fee}] of cashChanges) {
     const [account,currency] = JSON.parse(key);
-    const cash = after.filter(row=>row.kind === "cash" && row.account === account && row.currency === currency && row.available);
+    const cash = after.filter(row => row.kind === "cash" && row.account === account && row.currency === currency && row.available);
     const available = sum(cash, "quantity") ?? 0;
-    const total = available + delta;
+    const change = trade + exchange - fee;
+    const total = available + change;
     const shortfall = total < -1e-8 ? -total : 0;
-    funding.push({account,currency,available,change:delta,remaining:total,shortfall});
+    funding.push({account,currency,available,trade,exchange,fee,change,remaining:total,shortfall});
+    if (!trade && !exchange && !fee) continue;
     if (total < -1e-8) {
       errors.push(account + " 的 " + currency + " 现金不足 " + (-total).toFixed(2) + "。");
       continue;

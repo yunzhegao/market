@@ -12,14 +12,26 @@ let fxInfo = savedFx.label ?? "";
 let fxRequest = 0;
 let activeFxDate = savedFx.date;
 const portfolioRiskPage = Boolean(by("risk-title"));
+const portfolioSimulationPage = Boolean(by("simulation-title"));
+const portfolioHoldingsPage = !portfolioRiskPage && !portfolioSimulationPage;
 const simulationRequested = portfolioRiskPage && new URLSearchParams(location.search).get("simulation")==="1";
 const simulationOrdersKey = "market-portfolio-simulation-v1";
-const readSimulationOrders = () => {
-  const saved = localRead(simulationOrdersKey,[]);
-  return Array.isArray(saved) ? saved.filter(row=>row && typeof row==="object") : [];
-};
-let orders = readSimulationOrders();
-const saveSimulationOrders = () => {if (!demo) localWrite(simulationOrdersKey,orders);};
+const simulationExchangesKey = "market-portfolio-exchanges-v1";
+function readPlanRows(key) {
+  const saved = localRead(key,[]);
+  return Array.isArray(saved) ? saved.filter(row => row && typeof row === "object") : [];
+}
+let orders = readPlanRows(simulationOrdersKey);
+let exchanges = readPlanRows(simulationExchangesKey);
+const saveSimulationOrders = () => demo || localWrite(simulationOrdersKey,orders);
+const saveSimulationExchanges = () => demo || localWrite(simulationExchangesKey,exchanges);
+function resetSimulationTransactions() {
+  orders = [];
+  exchanges = [];
+  saveSimulationOrders();
+  saveSimulationExchanges();
+  if (portfolioSimulationPage) drawExchanges();
+}
 let editor;
 let demo = false;
 let persistenceWarning = "";
@@ -123,7 +135,10 @@ async function refreshPortfolioQuotes() {
   if (quotesLoading || !livePortfolio || demo) return;
   const symbols = [...new Set([
     ...portfolio.positions.filter(row => row.quantity > 0 && row.kind !== "cash").map(row => row.symbol),
-    ...targetPlan().map(row => row.symbol),
+    ...(portfolioSimulationPage || simulationRequested ? [
+      ...targetPlan().map(row => row.symbol),
+      ...orders.map(row => orderSymbol(row.symbol,row.currency,row.classification).symbol),
+    ] : []),
   ])];
   if (!symbols.length) return;
   quotesLoading = true;
@@ -411,8 +426,14 @@ function compareExposure(before,after) {
 }
 
 function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,demo)) {
-  const outcome = orders.length ? simulate(portfolioRowsNow(),orders) : null;
-  const after = outcome?.positions ? analyzePortfolio(outcome.positions,rates) : null;
+  const assets = portfolioRowsNow();
+  const pricedOrders = orders.map(order => {
+    const {symbol} = orderSymbol(order.symbol,order.currency,order.classification);
+    const referencePrice = portfolioQuote({symbol,currency:order.currency})?.price;
+    return {...order,referencePrice};
+  });
+  const outcome = simulate(assets,pricedOrders,exchanges,rates);
+  const after = outcome.executed && outcome.positions ? analyzePortfolio(outcome.positions,rates) : null;
   const error = outcome?.errors.join(" ");
   if (by("simulation-error")) by("simulation-error").textContent = error || "";
   const beforeConcentration = concentrationSnapshot(report,sectors);
@@ -428,25 +449,25 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
     ? stressResult(view,scenario,portfolio.base) : null;
   const stress = portfolio.scenarios.map(scenario => ({name:scenario.name, assumptions:scenario,
     before:stressImpact(report,scenario), after:stressImpact(after,scenario)}));
-  if (by("crypto-allocation-stress")) renderCryptoStress(report,after);
-  for (const id of ["stress-table","simulation-stress-table"]) {
-    if (!by(id)) continue;
-    table(id,["情景","操作前影响","操作后影响","变化"],stress.map(({name,before,after:next})=>{
-      const display = (value,nav)=>signedMoney(value)+(nav>0&&fnum(value)?'<small>'+pctText(value/nav*100)+'</small>':"");
-      return [td(esc(name)),td(display(before,report.nav)),td(display(next,after?.nav)),td(fnum(before)&&fnum(next)?signedMoney(next-before):"—")];
-    }),"暂无压力情景");
+  updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome.errors,targetFunding(outcome,rates));
+  if (by("stress-table")) {
+    table("stress-table",["情景","当前组合损益","占当前市值"],stress.map(row => [
+      td(esc(row.name)),td(signedMoney(row.before)),td(pctText(fnum(row.before) && report.nav>0 ? row.before/report.nav*100 : null)),
+    ]),"暂无压力情景");
   }
-  if (by("simulation-stress")) by("simulation-stress").hidden = !orders.length;
-  updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome?.errors ?? [],targetFunding(outcome,rates));
-
+  if (portfolioSimulationPage) {
+    renderSimulationAllocation(report,after,sectors,afterSectors);
+    renderJointStress();
+    renderRealBudget();
+  }
 }
 
 function draw() {
   const rates = effectiveRates(autoRates,portfolio.rates);
   const report = analyzePortfolio(portfolioRowsNow(),rates);
   by("portfolio-empty").hidden = Boolean(report.values.length);
-  by("portfolio-results").hidden = !report.values.length && (demo || !portfolio.navHistory);
-  if (!portfolioRiskPage) {
+  by("portfolio-results").hidden = !report.values.length && (portfolioSimulationPage || demo || !portfolio.navHistory);
+  if (portfolioHoldingsPage) {
     by("portfolio-kpis").hidden = !report.values.length;
     by("portfolio-details").hidden = !report.values.length;
     by("exit-demo").hidden = !demo;
@@ -464,10 +485,10 @@ function draw() {
   if (overrides) status.push(overrides+" 个币种使用手动汇率");
   by("portfolio-status").textContent = status.filter(Boolean).join(" · ");
   if (by("public-portfolio")) by("public-portfolio").hidden = demo || !report.values.length || cryptoLocalBook(portfolio);
-  by("export-analysis").hidden = !report.values.length && !portfolio.navHistory;
+  if (by("export-analysis")) by("export-analysis").hidden = !report.values.length && !portfolio.navHistory;
   if (report.values.length) {
     const sectors = sectorExposure(report,portfolio,demo);
-    if (!portfolioRiskPage) {
+    if (portfolioHoldingsPage) {
       showStats(report); renderAllocation(report,portfolio.base); showHoldings(report); showAttribution(report); showExposure(report,sectors);
     }
     showSimulation(report,rates,sectors);
@@ -476,6 +497,7 @@ function draw() {
   renderPerformance();
   renderSimulationRisk();
   renderPortfolioJournal();
+  if (portfolioRiskPage || portfolioSimulationPage) renderRealRisk(demo ? emptyJournal() : readPrivateJournal());
 }
 
 function orderClassification(value) {
@@ -651,7 +673,7 @@ by("editor-form").addEventListener("submit",async event=>{
     const next = normalizePortfolio(draft);
     if (demo) portfolio = next;
     else await writePortfolio(next);
-    if (mode==="positions") {orders=[];saveSimulationOrders();}
+    if (mode==="positions") resetSimulationTransactions();
     editorDialog.close();
     drawOrders();
     draw();
@@ -762,8 +784,7 @@ importInput.addEventListener("change",async ()=>{
       throw new Error("无法识别。请选择组合备份、持仓、完整历史分析或流水 JSON。");
     }
     if (type!=="流水") {
-      orders = [];
-      saveSimulationOrders();
+      resetSimulationTransactions();
       by("base-currency").value = portfolio.base;
       drawOrders();
       loadRates();
@@ -857,6 +878,7 @@ by("sample-portfolio")?.addEventListener("click",()=>{
   portfolio = normalizePortfolio(sample);
   demo = true;
   orders = [];
+  exchanges = [];
   by("base-currency").value = portfolio.base;
   drawOrders();
   draw();
@@ -914,8 +936,9 @@ initPortfolioAnalysis();
 initNavChart();
 initPerformance();
 initPortfolioJournal();
-if (portfolioRiskPage) initRealRisk();
+if (portfolioRiskPage || portfolioSimulationPage) initRealRisk();
 initTargetPlan();
+if (portfolioSimulationPage) initSimulationPage();
 const simulationSector = by("simulation-sector");
 if (simulationSector) {
   const selected = analysisPreferences.simulationSector;
@@ -940,12 +963,22 @@ const portfolioDatabaseReady = openDatabase().finally(()=>{
   refreshNavHistory(portfolio,livePortfolio,demo);
   refreshPerformance();
 });
-if (!portfolioRiskPage) {
+if (portfolioHoldingsPage) {
   publicSnapshot();
   if (location.hash==="#edit-positions") edit("positions");
+  if (location.hash==="#simulation-title") location.replace("./simulation.html#simulation-title");
 }
 window.addEventListener("storage",event=>{
-  if (portfolio.journalId && event.key===portfolioJournalPrefix+portfolio.journalId) renderPortfolioJournal();
+  if (portfolio.journalId && event.key===portfolioJournalPrefix+portfolio.journalId) draw();
+  if (event.key===realRiskKey && portfolioSimulationPage) {
+    syncRealBudgetFields(realRiskView.result,true);
+    renderRealBudget();
+  }
+  if (event.key===simulationExchangesKey && !demo) {
+    exchanges = readPlanRows(simulationExchangesKey);
+    if (portfolioSimulationPage) drawExchanges();
+    draw();
+  }
   if (event.key===analysisRateKey) {
     for (const currency of Object.keys(analysisRates)) delete analysisRates[currency];
     Object.assign(analysisRates,localRead(analysisRateKey,{}));
@@ -976,7 +1009,7 @@ window.addEventListener("storage",event=>{
   }
   if (event.key===targetStorageKey && !demo) draw();
   if (event.key===simulationOrdersKey && !demo) {
-    orders = readSimulationOrders();
+    orders = readPlanRows(simulationOrdersKey);
     drawOrders();
     draw();
     refreshPerformance();
@@ -988,6 +1021,7 @@ window.addEventListener("storage",event=>{
     catch {return;}
     by("base-currency").value = portfolio.base;
     drawOrders();
+    if (portfolioSimulationPage) drawExchanges();
     draw();
     refreshLivePortfolio();
   }

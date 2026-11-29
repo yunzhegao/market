@@ -156,46 +156,34 @@ function easternTimestamp(time, compact = false) {
   return date + " " + eastTime.format(time) + " " + timeZoneName;
 }
 
-const oneDay = 86400000;
-
 function observedAt(date, time) {
   if (finite(time) && time > 0) return String(time);
   return /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date : "";
 }
 
 function dataAge(value, now = Date.now()) {
-  if (!value) return "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const today = easternTimestamp(now).slice(0, 10);
-    const days = Math.floor((Date.parse(today) - Date.parse(value)) / oneDay);
-    if (!finite(days) || days < 0) return "日期待核对";
-    return days === 0 ? "今日观测" : days + " 天前";
-  }
-  const elapsed = now - Number(value);
-  if (!finite(elapsed) || elapsed < -60000) return "时间待核对";
-  const minutes = Math.max(0, Math.floor(elapsed / 60000));
-  if (minutes < 1) return "刚刚";
-  if (minutes < 60) return minutes + " 分钟前";
-  if (minutes < 1440) {
-    const rest = minutes % 60;
-    return Math.floor(minutes / 60) + " 小时" + (rest ? " " + rest + " 分钟" : "") + "前";
-  }
-  const hours = Math.floor(minutes / 60) % 24;
-  return Math.floor(minutes / 1440) + " 天" + (hours ? " " + hours + " 小时" : "") + "前";
+  const session = liveQuote("SPYM");
+  if (!session || !finite(session.sessionStart) || !finite(session.sessionEnd)
+    || now < session.sessionStart || now >= session.sessionEnd) return "";
+  const minutes = Math.floor((now - Number(value)) / 60000);
+  if (!finite(minutes) || minutes < 0 || minutes > 90) return "";
+  return minutes < 1 ? "刚刚" : minutes + " 分钟前";
 }
 
 function setAge(node, date, time) {
-  const observed = observedAt(date, time);
+  const observed = observedAt(date,time);
+  const text = dataAge(observed);
   node.dataset.observed = observed;
-  node.textContent = dataAge(observed);
-  node.hidden = !observed;
+  node.textContent = text;
+  node.hidden = !text;
 }
 
 function refreshAges() {
   const now = Date.now();
   for (const node of document.querySelectorAll("[data-observed]")) {
-    const age = dataAge(node.dataset.observed, now);
+    const age = dataAge(node.dataset.observed,now);
     if (node.textContent !== age) node.textContent = age;
+    node.hidden = !age;
   }
 }
 
@@ -436,7 +424,13 @@ function renderChart() {
   if (byId("history").open) renderTrendValues(byId("history-trend-values"), trend, trendWindows, price);
   const trendDate = trend.closedOn ? (trend.time ? easternTimestamp(trend.time, true) + " 报价" : trend.closedOn + " 美东收盘")
     + " · 均线截至 " + trend.closedOn : "等待复权日线";
-  htmlText("spym-trend-state", "趋势 · " + trendState(trend));
+  const yearGap = pct(trend.price,trend.values[200]);
+  const recovery = [20,30,50].every(size => finite(trend.values[size]))
+    ? " · " + (trend.price >= trend.values[20] && trend.price >= trend.values[30] ? "短期站上 MA20/30" : "短期修复未齐")
+      + " · " + (trend.price >= trend.values[50] ? "站上 MA50" : "低于 MA50")
+    : "";
+  htmlText("spym-trend-state","趋势 · " + trendState(trend)
+    + (finite(yearGap) ? " · 距年线 " + percentage(yearGap) : "") + recovery);
   htmlText("spym-trend-date", trendDate);
   htmlText("history-trend-note", trendDate + "。按完整交易日计算 SMA。乖离率为同口径价格 ÷ 均线 − 1。");
   htmlText("chart-unit", intraday ? "美东时间 · " + (finite(base) ? "颜色对比前收，虚线为前收" : "颜色对比前一观测值")
@@ -582,14 +576,17 @@ function renderSignals() {
 
   const credit = series("OAS");
   const spread = close(credit.rows) * 100;
-  const widening = (close(credit.rows) - previous(credit.rows)) * 100;
+
   const recent = spread - credit.rows.at(-6)?.[1] * 100;
   const monthly = spread - credit.rows.at(-21)?.[1] * 100;
   const ig = last(series("IGOAS").rows);
   htmlText("ig-credit-value", ig ? decimal(ig[1] * 100, 0) + " bp" : "—");
   htmlText("ig-credit-date", ig ? shortDate(ig[0]) : "");
   htmlText("credit-value", decimal(spread, 0));
-  chip("credit-band", !finite(widening) ? "暂无变化" : widening > .5 ? "利差扩大" : widening < -.5 ? "利差收窄" : "利差持平", widening > .5 ? "warm" : "");
+  const shortTrend = !finite(recent) ? "" : recent >= 5 ? "短期走阔" : recent <= -5 ? "短期收窄" : "短期企稳";
+  const middleTrend = !finite(monthly) ? "" : monthly >= 10 ? "中期走阔" : monthly <= -10 ? "中期收窄" : "中期平稳";
+  chip("credit-band",[shortTrend,middleTrend].filter(Boolean).join(" · "),recent >= 5 || monthly >= 10 ? "warm" : "");
+  byId("credit-band").title = "短期按 5 个观测日及 5 bp 划分，中期按 20 个观测日及 10 bp 划分。";
   markMeta("credit-meta", credit, "5 日 " + signed(recent, 0, " bp") + " · 20 日 " + signed(monthly, 0, " bp"));
   setAge(byId("credit-age"), last(credit.rows)?.[0]);
   const creditFallback = byId("credit-fallback");
@@ -623,9 +620,10 @@ function renderMarketRows(id, labels) {
     const current = live?.price ?? close(data.rows);
     const value = marketChange(key);
     const date = live?.date ?? last(data.rows)?.[0];
-    const stamp = live ? quoteTime(live) : shortDate(date);
+    const stamp = live ? (dataAge(observedAt(date,live.time)) ? quoteTime(live) : shortDate(date) + " 美东") : shortDate(date);
     const observed = observedAt(date, live?.time);
-    const age = observed ? '<small class="data-age" data-observed="' + observed + '">' + dataAge(observed) + '</small>' : "";
+    const freshness = dataAge(observed);
+    const age = observed ? '<small class="data-age" data-observed="' + observed + '"' + (freshness ? "" : " hidden") + '>' + freshness + '</small>' : "";
     return '<button class="cross-row indicator-trigger" type="button" data-indicator="' + key + '" aria-haspopup="dialog"><span class="cross-name"><b>' + title + '</b><span class="cross-time"><small>' + stamp + '</small>' + age + '</span></span><strong>' + decimal(current) + (finite(current) ? unit : "") + '</strong><span class="' + direction(value) + '">' + percentage(value) + '</span></button>';
   }).join("");
   updateMetricButtons(id, markup);

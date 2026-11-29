@@ -198,6 +198,7 @@ function renderJointStress() {
   const notes = result ? [format("操作前",result.before),format("操作后",result.after)].filter(Boolean) : [];
   if (fnum(result?.projectedDrawdown)) notes.push("冲击后距所选风险区间高点 "+performancePercent(result.projectedDrawdown));
   renderCryptoStress();
+  if (by("simulation-stress-chart")) renderSimulationStress(result);
   by("joint-stress-result").textContent = notes.join(" · ") || (result ? "持仓估值不全，无法计算联合冲击。" : "勾选要同时施加的情景。各类价格冲击与外币冲击按乘积合并。");
 }
 
@@ -207,7 +208,7 @@ function updateSimulationAnalysis(before,after,beforeConcentration,afterConcentr
   if (by("view-simulated-risk")) by("view-simulated-risk").hidden = !after || demo;
   if (by("risk-simulation-banner")) {
     by("risk-simulation-banner").hidden = !simulationRequested;
-    by("risk-simulation-status").textContent = after ? "模拟持仓视图 · 历史表现按换仓后的参考权重回测，压力测试列出换仓前后。"
+    by("risk-simulation-status").textContent = after ? "模拟持仓视图 · 历史表现按换仓后的参考权重回测。"
       : "没有可用的模拟持仓，当前展示实际持仓。";
   }
   renderConcentration(simulationRequested && after ? afterConcentration : beforeConcentration);
@@ -371,7 +372,7 @@ function exportAnalysis(mode) {
         return {symbol,source,url,date};
       })},
     concentration:{limits:{...analysisLimits},before:beforeConcentration??null,after:afterConcentration??null},
-    simulation:{orders,targets:targetPlan(),funding:funding??null,errors:errors??[],holdingsAfter:after?.values??null,stockExposureAfter:describeExposures(after)??null,
+    simulation:{orders,exchanges,targets:targetPlan(),funding:funding??null,errors:errors??[],holdingsAfter:after?.values??null,stockExposureAfter:describeExposures(after)??null,
       sectorExposureAfter:describeSectors(afterSectors),
       stress:stress??[],jointStress:jointStressDataset(risk.drawdown?.current),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
     methods:{nav:"每日 06:00 新加坡时间估值，含出入金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
@@ -402,11 +403,11 @@ function initPortfolioAnalysis() {
   }
   syncAnalysisRanges();
   const dialog = by("analysis-export-dialog");
-  by("export-analysis").addEventListener("click",()=>{
+  by("export-analysis")?.addEventListener("click",()=>{
     renderExportAvailability();
     dialog.showModal();
   });
-  for (const mode of ["current","full"]) by("export-analysis-"+mode).addEventListener("click",()=>{
+  for (const mode of ["current","full"]) by("export-analysis-"+mode)?.addEventListener("click",()=>{
     exportAnalysis(mode);
     dialog.close();
   });

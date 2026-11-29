@@ -46,16 +46,33 @@ function targetFunding(outcome, rates) {
 function renderTargetFunding(outcome, rates) {
   const section = by("trade-funding");
   if (!section) return;
-  section.hidden = !orders.length;
-  if (section.hidden) return;
   const funding = targetFunding(outcome, rates);
   by("trade-funding-status").textContent = funding.partial ? "有操作待补齐或超出持仓。表格仅覆盖已能计算的操作。"
     : "资金缺口合计 " + (fnum(funding.total) ? money(funding.total) + " " + portfolio.base : "（部分币种缺汇率）")
-      + " · 各账户按本币独立核对。";
-  table("trade-funding-table",["账户／币种","可用现金","操作净流量","操作后余额","资金缺口"],funding.rows.map(row => [
-    td(esc(row.account + " · " + row.currency)),td(money(row.available)),td(signedMoney(row.change)),
-    td(money(row.remaining),tone(row.remaining)),td(money(row.shortfall),row.shortfall > 0 ? "down" : ""),
-  ]),"暂无可计算的操作");
+      + " · 按同一券商账户和币种结算。现金替代卖出后计入可用资金。";
+  table("trade-funding-table",["账户／币种","可用现金","买卖净额","换汇净额","手续费","操作后余额","资金缺口"],funding.rows.map(row => [
+    td(esc(row.account + " · " + row.currency)),td(money(row.available)),td(signedMoney(row.trade)),
+    td(signedMoney(row.exchange)),td(money(row.fee)),td(money(row.remaining),tone(row.remaining)),
+    td(money(row.shortfall),row.shortfall > 0 ? "down" : ""),
+  ]),"暂无可核对的现金");
+}
+
+function targetHoldingValue(report, target) {
+  const matches = report.values.filter(row => row.kind !== "cash" && targetKey(row) === targetKey(target));
+  return matches.every(row => fnum(row.marketValue)) ? sum(matches,"marketValue") ?? 0 : null;
+}
+
+function targetReference(target, report, rates) {
+  const complete = report?.validCount === report?.values.length && report?.nav > 0;
+  const nav = complete ? report.nav : null;
+  const price = targetMarketPrice(target, report?.values ?? []);
+  const factor = fxFactor(rates,portfolio.base,target.currency,"now");
+  const unit = price > 0 && factor > 0 ? price * factor : null;
+  if (fnum(target.weight)) {
+    const quantity = target.weight === 0 ? 0 : nav > 0 && unit > 0 ? nav * target.weight / 100 / unit : null;
+    return {quantity,weight:target.weight};
+  }
+  return {quantity:target.quantity,weight:navWeight(target.quantity === 0 ? 0 : unit > 0 ? target.quantity*unit : null,nav)};
 }
 
 function renderTargetPlan(report, after, outcome, rates) {
@@ -73,31 +90,36 @@ function renderTargetPlan(report, after, outcome, rates) {
   const positions = report.values;
   const nav = report.validCount === positions.length ? report.nav : null;
   const projected = after?.values ?? (!outcome?.incomplete ? outcome?.projected : null);
-  table("target-table",["账户／标的","实际数量／占比","目标数量／参考占比","完成率","目标差额","模拟后数量","操作"],targets.map((target,index) => {
-    const current = targetQuantity(positions, target);
-    const adjusted = projected ? targetQuantity(projected, target) : null;
-    const matches = positions.filter(row => row.kind !== "cash" && targetKey(row) === targetKey(target));
-    const currentValue = matches.every(row => fnum(row.marketValue)) ? sum(matches, "marketValue") ?? 0 : null;
-    const factor = fxFactor(rates, portfolio.base, target.currency, "now");
-    const price = targetMarketPrice(target, positions);
-    const targetValue = target.quantity === 0 ? 0 : price > 0 && fnum(factor) ? price * target.quantity * factor : null;
-    const delta = target.quantity - current;
-    const adjustment = Math.abs(delta) < 1e-8 ? "已达目标" : (delta > 0 ? "增加 " : "减少 ") + targetUnits(Math.abs(delta));
+  table("target-table",["账户／标的","实际数量／占比","目标数量／权重","完成率","目标差额","模拟后数量／占比","操作"],targets.map((target,index) => {
+    const current = targetQuantity(positions,target);
+    const adjusted = projected ? targetQuantity(projected,target) : null;
+    const currentWeight = navWeight(targetHoldingValue(report,target),nav);
+    const afterWeight = after && after.validCount === after.values.length
+      ? navWeight(targetHoldingValue(after,target),after.nav) : null;
+    const reference = targetReference(target,report,rates);
+    const delta = fnum(reference.quantity) ? reference.quantity - current : null;
+    const progress = fnum(target.weight)
+      ? fnum(currentWeight) && fnum(target.startWeight) ? targetProgress(target.startWeight,currentWeight,target.weight) : null
+      : targetProgress(target.start,current,target.quantity);
+    const adjustment = delta === null ? "待补价格或汇率" : Math.abs(delta) < 1e-8 ? "已达目标"
+      : (delta > 0 ? "增加 " : "减少 ") + targetUnits(Math.abs(delta));
     return [td(esc(target.account + " · " + target.symbol) + "<small>" + esc(target.currency) + "</small>"),
-      td(targetUnits(current) + "<small>" + ratio(navWeight(currentValue,nav)) + "</small>"),
-      td(targetUnits(target.quantity) + "<small>" + ratio(navWeight(targetValue,nav)) + "</small>"),
-      td(fmt(targetProgress(target.start, current, target.quantity), 1) + "%"), td(adjustment),
-      td(targetUnits(adjusted) + (projected && !after ? "<small>资金待核对</small>" : "")),
+      td(targetUnits(current) + "<small>" + ratio(currentWeight) + "</small>"),
+      td(targetUnits(reference.quantity) + "<small>" + ratio(reference.weight) + "</small>"),
+      td(fnum(progress) ? fmt(progress,1) + "%" : "—"), td(adjustment),
+      td(targetUnits(adjusted) + (projected && !after ? "<small>资金待核对</small>" : "<small>" + ratio(afterWeight) + "</small>")),
       td('<button type="button" class="text-button" data-edit-target="'+index+'">编辑</button> <button type="button" class="text-button" data-remove-target="'+index+'">移除</button>'),
     ];
   }),"尚未设置目标持仓");
 }
 
-function targetOrders(targets, positions, manualOrders) {
+function targetOrders(targets, positions, manualOrders, report, rates = {}) {
   const manual = simulate(positions, manualOrders);
   if (manual.incomplete) return null;
-  return targets.flatMap(target => {
-    const difference = target.quantity - targetQuantity(manual.projected,target);
+  const quantities = targets.map(target => fnum(target.weight) ? targetReference(target,report,rates).quantity : target.quantity);
+  if (quantities.some(value => !fnum(value))) return null;
+  return targets.flatMap((target,i) => {
+    const difference = quantities[i] - targetQuantity(manual.projected,target);
     if (Math.abs(difference) < 1e-8) return [];
     return [{account:target.account, symbol:target.symbol, currency:target.currency, source:"target",
       side:difference < 0 ? "sell" : "buy", quantity:Number(Math.abs(difference).toPrecision(14)),
@@ -113,7 +135,14 @@ function initTargetPlan() {
     form.elements.classification.innerHTML = orderClassification("");
     form.elements.sector.innerHTML = sectorOptions("");
   };
+  const syncUnit = () => {
+    const weight = form.elements.unit.value === "weight";
+    by("target-value-label").textContent = weight ? "目标权重 %" : "目标数量";
+    if (weight) form.elements.quantity.max = "100";
+    else form.elements.quantity.removeAttribute("max");
+  };
   initial();
+  form.elements.unit.addEventListener("change",syncUnit);
   const status = by("target-status");
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -121,22 +150,28 @@ function initTargetPlan() {
     const {account, currency, classification} = fields;
     const {symbol, inferredCoin} = orderSymbol(fields.symbol, currency, classification);
     const quantity = numberFromInput(fields.quantity), price = numberFromInput(fields.price);
+    const weighted = fields.unit === "weight";
     const fee = numberFromInput(fields.fee) ?? 0;
     if (!portfolio.positions.some(row => row.account === account) || !currencyValid(currency) || !symbolValid(symbol)
-      || (inferredCoin && currency !== "USD") || !fnum(quantity) || quantity < 0 || (fnum(price) && price <= 0) || fee < 0) {
+      || (inferredCoin && currency !== "USD") || !fnum(quantity) || quantity < 0 || (weighted && quantity > 100) || (fnum(price) && price <= 0) || fee < 0) {
       status.textContent = "请检查账户、代码、币种、数量、价格和费用。";
       return;
     }
     const targets = targetPlan();
-    const row = {account,currency,symbol,quantity,price,fee,classification,sector:stockSectorValue(fields.sector)};
+    const row = {account,currency,symbol,quantity:weighted ? null : quantity,price,fee,classification,sector:stockSectorValue(fields.sector),
+      ...(weighted ? {weight:quantity} : {})};
     const existing = targets.find(target => targetKey(target) === targetKey(row));
-    row.start = existing?.start ?? targetQuantity(portfolio.positions,row);
+    row.start = !fnum(existing?.weight) && fnum(existing?.start) ? existing.start : targetQuantity(portfolio.positions,row);
+    const report = simulationAnalysis?.before;
+    if (weighted) row.startWeight = fnum(existing?.startWeight) ? existing.startWeight
+      : report && report.validCount === report.values.length ? navWeight(targetHoldingValue(report,row),report.nav) : null;
     if (!saveTargetPlan([...targets.filter(target => targetKey(target) !== targetKey(row)), row])) {
       status.textContent = "浏览器无法保存目标。";
       return;
     }
     form.reset();
     initial();
+    syncUnit();
     status.textContent = "目标已保存。需要更新模拟单时，点击「按目标生成操作」。";
     draw();
     refreshPortfolioQuotes();
@@ -149,6 +184,9 @@ function initTargetPlan() {
     if (!target) return;
     if (control.hasAttribute("data-edit-target")) {
       for (const [key,value] of Object.entries(target)) if (form.elements[key]) form.elements[key].value = value ?? "";
+      form.elements.unit.value = fnum(target.weight) ? "weight" : "quantity";
+      form.elements.quantity.value = target.weight ?? target.quantity;
+      syncUnit();
       form.elements.quantity.focus();
       return;
     }
@@ -167,9 +205,10 @@ function initTargetPlan() {
       status.textContent = "有目标所属账户已不在组合中，请检查目标设置。";
       return;
     }
-    const generated = targetOrders(targets, portfolioRowsNow(), manual);
+    const rates = effectiveRates(autoRates,portfolio.rates);
+    const generated = targetOrders(targets,portfolioRowsNow(),manual,simulationAnalysis?.before,rates);
     if (!generated) {
-      status.textContent = "请先补齐手动操作，核对卖出数量后再生成。";
+      status.textContent = "请先补齐手动操作并核对卖出数量。按权重生成也需要完整市值、标的价格和汇率。";
       return;
     }
     orders = [...manual, ...generated];

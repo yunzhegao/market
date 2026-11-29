@@ -7,14 +7,14 @@
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>回调观察框架 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=market-trend-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=simulation-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/initial-data.js?v=trend-1"></script>
   <script defer src="./assets/initial-live.js"></script>
   <script defer src="./assets/daily-observations.js"></script>
   <script defer src="./assets/market-plot.js"></script>
   <script defer src="./assets/market-trend.js"></script>
-  <script defer src="./assets/app.js?v=trend-1"></script>
+  <script defer src="./assets/app.js?v=simulation-1"></script>
   <script defer src="./assets/indicators.js?v=trend-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
@@ -30,6 +30,7 @@
           <a href="./framework.html" aria-current="page">观察框架</a>
           <a href="./portfolio.html">组合分析</a>
           <a href="./risk.html">绩效风控</a>
+          <a href="./simulation.html">配置模拟</a>
         </nav>
       </div>
       <div class="header-tools">
@@ -54,7 +55,7 @@
         <div class="quote-main">
           <div class="quote-name"><h2 id="quote-title"><button class="indicator-trigger" type="button" data-indicator="SPYM" aria-haspopup="dialog">SPYM</button></h2><span class="subtle-link">NYSE Arca</span></div>
           <div class="quote-value"><div class="quote-price" id="spym-price">—</div><div class="quote-move" id="spym-move">—</div></div>
-          <p class="quote-date"><span id="spym-date">美东收盘</span><span id="spym-age" class="data-age" hidden></span></p>
+          <p class="quote-date" title="SPYM 使用常规交易时段报价。组合分析单独标注盘后估值。"><span id="spym-date">美东收盘</span><span id="spym-age" class="data-age" hidden></span></p>
         </div>
         <dl class="quote-stats">
           <div><dt>前收</dt><dd id="spym-prev">—</dd></div>

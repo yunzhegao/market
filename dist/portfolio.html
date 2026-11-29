@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="多账户盈亏归因、ETF 穿透与换仓模拟">
+  <meta name="description" content="多账户盈亏归因、持仓分布、净值与 ETF 穿透">
   <meta name="theme-color" content="#ffffff" id="theme-color">
   <title>个人投资组合分析 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
-  <link rel="stylesheet" href="./assets/workspace.css?v=decision-1">
+  <link rel="stylesheet" href="./assets/workspace.css?v=simulation-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=decision-1"></script>
-  <script defer src="./assets/workspace.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=simulation-1"></script>
+  <script defer src="./assets/workspace.js?v=simulation-1"></script>
   <script defer src="./assets/allocation.js?v=crypto-1"></script>
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
   <script defer src="./assets/performance-model.js?v=risk-1"></script>
   <script defer src="./assets/portfolio-performance.js?v=statement-performance-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=simulation-1"></script>
   <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
-  <script defer src="./assets/portfolio-targets.js"></script>
-  <script defer src="./assets/portfolio-real-risk.js"></script>
-  <script defer src="./assets/portfolio.js?v=decision-1"></script>
+  <script defer src="./assets/portfolio-targets.js?v=simulation-1"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=simulation-1"></script>
+  <script defer src="./assets/portfolio.js?v=simulation-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -39,6 +39,7 @@
           <a href="./framework.html">观察框架</a>
           <a href="./portfolio.html" aria-current="page">组合分析</a>
           <a href="./risk.html">绩效风控</a>
+          <a href="./simulation.html">配置模拟</a>
         </nav>
       </div>
       <div class="header-tools">
@@ -65,6 +66,7 @@
         <button type="button" class="compact-button pill-button" id="import-backup">导入</button>
         <button type="button" class="compact-button pill-button" id="export-analysis" hidden>导出分析</button>
         <button type="button" class="compact-button" id="exit-demo" hidden>退出演示</button>
+        <a class="text-button" href="./simulation.html">配置模拟</a>
         <button type="button" class="solid-button pill-button" id="edit-portfolio">编辑持仓</button>
       </div>
     </div>
@@ -148,8 +150,8 @@
         </div>
         <p class="work-note" id="nav-history-method">虚线标记回算。缺少行情或汇率的日期留空。净值含出入金。</p>
       </section>
-      <div class="portfolio-layout" id="portfolio-details">
-        <div class="work-stack">
+      <div class="work-stack" id="portfolio-details">
+        <div class="portfolio-layout">
           <section class="panel work-panel" aria-labelledby="allocation-title">
             <div class="section-line">
               <h2 id="allocation-title">组合分布与涨跌</h2>
@@ -166,72 +168,20 @@
             <div id="allocation-panels" class="allocation-panels"></div>
             <p class="work-note allocation-note" id="allocation-note">内圈为分类，外圈为持仓。涨跌和变动贡献按显示币种计算，含汇率影响。</p>
           </section>
+          <section class="panel work-panel" aria-labelledby="returns-title">
+            <div class="section-line"><h2 id="returns-title">行情变动归因</h2><span id="pnl-label"></span></div>
+            <div class="impact-grid" id="portfolio-attribution"></div>
+          </section>
+        </div>
           <section class="panel work-panel" aria-labelledby="holdings-title">
             <div class="section-line"><h2 id="holdings-title">合并持仓与变动贡献</h2><div class="page-tools"><label for="holdings-sort" class="visually-hidden">持仓排序</label><select id="holdings-sort"><option value="value">按市值</option><option value="impact">按变动贡献</option></select></div></div>
             <p class="work-note">估值可采用常规盘中、正式收盘或盘后报价。换仓模拟中的成交价由你设定。</p>
             <div class="work-table-wrap"><table class="work-table" id="holdings-table"></table></div>
             <div id="account-total" class="account-totals"></div>
           </section>
-        </div>
-        <div class="work-stack">
-          <section class="panel work-panel" aria-labelledby="returns-title">
-            <div class="section-line"><h2 id="returns-title">行情变动归因</h2><span id="pnl-label"></span></div>
-            <div class="impact-grid" id="portfolio-attribution"></div>
-          </section>
-          <section class="panel work-panel" aria-labelledby="simulation-title">
-            <div class="section-line"><h2 id="simulation-title">换仓模拟器</h2><div class="page-tools"><a class="text-button" id="view-simulated-risk" href="./risk.html?simulation=1" hidden>查看模拟后风险</a><button type="button" class="text-button" id="add-trade">添加操作</button></div></div>
-            <details class="work-method" id="trade-targets" open>
-              <summary>目标配置与调整进度</summary>
-              <form id="target-form" class="target-fields">
-                <label>账户 <select name="account" required></select></label>
-                <label>代码 <input name="symbol" type="text" maxlength="19" required autocomplete="off"></label>
-                <label>币种 <select name="currency" required></select></label>
-                <label>目标数量 <input name="quantity" type="number" min="0" step="any" required></label>
-                <label>假设成交价 <input name="price" type="number" min="0" step="any" placeholder="可留空"></label>
-                <label>费用 <input name="fee" type="number" min="0" step="any" placeholder="0"></label>
-                <label>新标的分类 <select name="classification"></select></label>
-                <label>个股行业 <select name="sector"></select></label>
-                <button type="submit" class="compact-button">保存目标</button>
-              </form>
-              <p class="work-note">目标按账户、代码和币种保存。完成率基于首次保存时的数量与当前实仓。可填零作为清仓目标。</p>
-              <div class="work-table-wrap"><table class="work-table" id="target-table"></table></div>
-              <div class="page-tools"><button type="button" class="text-button" id="generate-target-trades">按目标生成操作</button></div>
-              <p class="work-note" id="target-status" role="status"></p>
-            </details>
-            <div id="trade-list"></div>
-            <p id="simulation-error" class="work-error" role="status"></p>
-            <div class="page-tools risk-controls">
-              <label>比较行业 <select id="simulation-sector" aria-label="比较换仓前后的行业权重"></select></label>
-            </div>
-            <div class="work-table-wrap"><table class="work-table" id="simulation-table"></table></div>
-            <details class="work-method" id="trade-funding" hidden open>
-              <summary>按券商账户和币种核对资金</summary>
-              <p class="work-note" id="trade-funding-status"></p>
-              <div class="work-table-wrap"><table class="work-table" id="trade-funding-table"></table></div>
-            </details>
-            <details class="work-method" id="simulation-stress" hidden>
-              <summary>换仓前后压力测试</summary>
-              <div class="work-table-wrap"><table class="work-table" id="simulation-stress-table"></table></div>
-              <p class="work-note"><a class="text-button" href="./risk.html#stress-title">查看情景及联合压力测试</a></p>
-            </details>
-            <details class="work-method" id="simulation-risk" open hidden>
-              <summary>换仓前后历史风险</summary>
-              <p class="work-note">用操作前、后的参考市值权重回测整个组合，每期恢复各自目标权重，采用风险区间内双方共同有行情的连续日期。成交价格、费用和现金变化计入换仓后的起始权重。</p>
-              <p class="work-note" id="simulation-risk-status" role="status"></p>
-              <div class="work-table-wrap"><table class="work-table" id="simulation-risk-table"></table></div>
-              <details class="work-method" id="simulation-risk-assets" hidden>
-                <summary>持仓风险贡献变化</summary>
-                <div class="work-table-wrap"><table class="work-table" id="simulation-risk-contribution"></table></div>
-              </details>
-            </details>
-            <details class="simulation-overlap" id="simulation-overlap" hidden>
-              <summary>各标的重叠敞口变化</summary>
-              <div class="work-table-wrap"><table class="work-table" id="simulation-exposure"></table></div>
-            </details>
-            <p class="work-note">现金包含账面现金和现金替代。模拟买入按指定账户与币种核对可用账面现金，卖出现金替代后才计入可用金额。费用以成交币种计。</p>
-          </section>
+        <div class="portfolio-exposures">
           <section class="panel work-panel" aria-labelledby="exposure-title">
-            <div class="section-line"><div class="exposure-heading"><h2 id="exposure-title">穿透与重叠敞口</h2><span id="lookthrough-coverage" class="coverage-label"></span></div><button type="button" id="edit-exposure" class="text-button">编辑 ETF 成分权重</button></div>
+            <div class="section-line"><div class="exposure-heading"><h2 id="exposure-title">个股穿透敞口</h2><span id="lookthrough-coverage" class="coverage-label"></span></div><button type="button" id="edit-exposure" class="text-button">编辑 ETF 成分权重</button></div>
             <div class="work-table-wrap"><table class="work-table" id="lookthrough-table"></table></div>
             <p class="work-note" id="lookthrough-note"></p>
             <details class="work-method" id="portfolio-crypto-exposure" hidden>
@@ -240,18 +190,18 @@
               <div class="work-table-wrap"><table class="work-table" id="portfolio-crypto-table"></table></div>
               <p class="work-note">现货 ETF 按市值估算对应的币种敞口。加密相关股票单列经营或融资风险。</p>
             </details>
-            <details class="work-method" open>
-              <summary>行业穿透</summary>
+          </section>
+          <section class="panel work-panel" aria-labelledby="sector-exposure-title">
+            <div class="section-line"><h2 id="sector-exposure-title">行业穿透敞口</h2></div>
               <div class="work-table-wrap"><table class="work-table" id="sector-exposure-table"></table></div>
               <p class="work-note" id="sector-exposure-sources"></p>
-            </details>
-            <details class="work-method" id="etf-disclosure" hidden>
+          </section>
+        </div>
+            <details class="panel work-panel work-method" id="etf-disclosure" hidden>
               <summary>ETF 持仓披露与变化</summary>
               <div class="work-table-wrap"><table class="work-table" id="etf-disclosure-table"></table></div>
               <p class="work-note">对比同一 ETF 最近两期披露。权重变化也受价格影响。</p>
             </details>
-          </section>
-        </div>
       </div>
     </div>
     <details class="work-method"><summary>组合计算口径</summary>

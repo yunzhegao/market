@@ -368,3 +368,17 @@ dialog::backdrop {background:#15213265}
 .trend-lookup {display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .6rem;margin-top:.58rem;color:var(--muted);font-size:.74rem}
 .trend-lookup input {max-width:9rem;margin-left:.25rem;border:1px solid var(--line);border-radius:.3rem;background:var(--page);color:var(--ink);font:inherit;padding:.23rem .36rem}
 .signal-card .metric-meta {white-space:normal}
+
+#spym-trend-values {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.24rem .45rem}
+#spym-trend-values div {min-width:0}
+#spym-trend-values dd {display:grid;gap:.06rem;line-height:1.23}
+#spym-trend-values small {margin:0}
+.signal-breadth .metric-inline:has(.context-metric) {display:grid;gap:.1rem}
+.signal-credit .chip {white-space:normal}
+.signal-cross,.signal-bench {align-self:start;padding-block:.34rem}
+:is(.signal-cross,.signal-bench) .cross-row {padding-block:.16rem}
+@media (max-width:420px) {
+  #spym-trend-values {gap:.18rem .24rem}
+  #spym-trend-values dt,#spym-trend-values small {font-size:.64rem}
+  #spym-trend-values dt::before {display:none}
+}

@@ -414,9 +414,6 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 .real-risk-stack .risk-overview {margin-top:.42rem}
 .real-risk-stack .risk-overview dt {color:var(--muted);font-size:.74rem}
 .real-risk-stack .risk-overview dd {font-size:clamp(.95rem,1.5vw,1.2rem)}
-.real-risk-stack .risk-controls {margin:.42rem 0}
-.real-risk-stack .risk-controls input {width:6rem}
-#real-budget-exposure {width:9rem}
 #real-risk-chart {height:clamp(140px,22dvh,230px)}
 #broker-history[aria-labelledby] {margin-bottom:.6rem}
 
@@ -426,3 +423,42 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 .target-fields button {justify-self:start}
 #target-table td:last-child {white-space:nowrap}
 #generate-target-trades {margin-top:.42rem}
+
+.portfolio-exposures,.decision-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:.6rem}
+.decision-columns {grid-template-columns:minmax(0,1.03fr) minmax(0,1fr)}
+.real-risk-compact .risk-overview {grid-template-columns:repeat(5,minmax(0,1fr));gap:.35rem;margin:.35rem 0 0}
+.real-risk-compact .risk-overview dd {font-size:clamp(.9rem,1.65vw,1.2rem)}
+.real-risk-compact .work-method {margin-top:.35rem}
+.decision-budget-grid {display:grid;grid-template-columns:minmax(13rem,.55fr) minmax(0,1fr);gap:1rem;margin-top:.5rem}
+.decision-budget-controls {display:grid;gap:.42rem;align-content:start}
+.decision-budget-controls label,.decision-fx label {display:grid;gap:.2rem;color:var(--muted);font-size:.77rem}
+.decision-budget-controls output {font-size:.88rem;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.decision-budget-controls input[type="range"] {width:100%;margin:0;accent-color:var(--accent)}
+.decision-budget-controls input[type="number"] {width:100%;max-width:14rem}
+.decision-budget .risk-overview {grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.decision-budget .risk-overview dd {font-size:clamp(.95rem,1.7vw,1.3rem)}
+.decision-fx {display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) auto;gap:.35rem;align-items:end}
+.decision-fx :is(input,select) {width:100%;min-width:0}
+.stress-comparison {list-style:none;margin:.35rem 0;padding:0}
+.stress-comparison li {padding:.44rem 0;border-bottom:1px solid var(--line)}
+.stress-comparison h3 {margin:0 0 .3rem;font-size:.83rem}
+.stress-track {display:grid;grid-template-columns:5em minmax(0,1fr) minmax(9rem,auto);align-items:center;gap:.45rem;
+  margin:.2rem 0;color:var(--muted);font-size:.75rem;font-variant-numeric:tabular-nums}
+.stress-track strong {font-weight:600;color:var(--ink);text-align:right}
+.stress-bar-base {position:relative;min-width:0;height:.64rem;background:var(--subtle);border-radius:4px}
+.stress-bar-base::after {position:absolute;content:"";width:1px;top:-2px;bottom:-2px;left:50%;background:var(--muted)}
+.stress-bar-base i {position:absolute;left:var(--bar-start);width:var(--bar-length);height:100%;border-radius:3px}
+.stress-before {background:var(--chart-guide)}
+.stress-after {background:var(--accent)}
+@media (max-width:870px) {
+  .decision-columns,.portfolio-exposures {grid-template-columns:1fr}
+  .decision-fx {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:660px) {
+  .real-risk-compact .risk-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .decision-budget-grid {grid-template-columns:1fr;gap:.6rem}
+}
+@media (max-width:430px) {
+  .decision-budget .risk-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stress-track {grid-template-columns:4em minmax(0,1fr) minmax(6.5rem,auto);gap:.25rem;font-size:.7rem}
+}
