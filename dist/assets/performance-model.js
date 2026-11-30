@@ -14,18 +14,22 @@ const performanceLabel = row => row.kind==="cash" ? row.currency+" 现金" : row
 const performanceMean = rows => rows.reduce((sum,value)=>sum+value,0)/rows.length;
 const performanceDaysBetween = (start,end) => Math.round((navCutoff(end)-navCutoff(start))/navDayMs);
 
+function performanceDates(from,to) {
+  return Array.from({length:Math.max(0,(navCutoff(to)-navCutoff(from))/navDayMs+1)},(_,i)=>navDate(navCutoff(from)+i*navDayMs))
+    .filter(date=>performanceDay(date)>=2);
+}
+
 function performanceSchedule(state,from,to,account=null) {
   const history = state.navHistory;
   const accountHistory = history?.snapshots.filter(row=>row.accounts) ?? [];
   const byAccount = rows=>navHoldings(rows.filter(row=>row.account===account));
   const fallback = account===null ? history?.reference?.holdings ?? navHoldings(state.positions)
     : byAccount(history?.reference?.accounts ?? accountHistory[0]?.accounts ?? state.positions);
-  return Array.from({length:Math.max(0,(navCutoff(to)-navCutoff(from))/navDayMs+1)},(_,i)=>navDate(navCutoff(from)+i*navDayMs))
-    .filter(date=>performanceDay(date)>=2).map(date=>{
-      const saved = account===null ? history?.snapshots.findLast(row=>row.date<=date) : accountHistory.findLast(row=>row.date<=date);
-      const holdings = saved ? (account===null ? saved.holdings : byAccount(saved.accounts)) : fallback;
-      return {date,holdings,estimated:!saved};
-    });
+  return performanceDates(from,to).map(date=>{
+    const saved = account===null ? history?.snapshots.findLast(row=>row.date<=date) : accountHistory.findLast(row=>row.date<=date);
+    const holdings = saved ? (account===null ? saved.holdings : byAccount(saved.accounts)) : fallback;
+    return {date,holdings,estimated:!saved};
+  });
 }
 
 function performanceQuote(row,date,base,series) {
@@ -140,32 +144,37 @@ function drawdownBudget(current,limit) {
   return {remaining:budget,furtherLoss:Math.max(0,budget/(1+current))};
 }
 
-function performanceWeeklyCorrelation(rows,assets) {
-  const weeks = [];
-  let previous = null;
-  for (const [i,row] of rows.entries()) {
-    if (performanceDay(row.date)!==6) continue;
-    if (previous!==null && i-previous===5 && performanceDaysBetween(rows[previous].date,row.date)===7) {
-      const compounded = new Map();
-      for (const session of rows.slice(previous+1,i+1)) {
-        for (const part of session.parts) {
-          const cell = compounded.get(part.key) ?? {value:1,count:0};
-          cell.value *= 1+part.move;
-          cell.count++;
-          compounded.set(part.key,cell);
-        }
-      }
-      weeks.push(compounded);
+function performanceHoldingCorrelation(assets,{from,to},base,prices,weekly=false) {
+  const dates = performanceDates(from,to);
+  const periods = [];
+  for (let end=weekly ? 5 : 1;end<dates.length;end++) {
+    if (!weekly) periods.push([end-1,end]);
+    else if (performanceDay(dates[end])===6 && performanceDaysBetween(dates[end-5],dates[end])===7) {
+      periods.push([end-5,end]);
     }
-    previous = i;
   }
-  return {observations:weeks.length,matrix:assets.map(a=>assets.map(b=>{
-    const paired = weeks.flatMap(week=>{
-      const left=week.get(a.key),right=week.get(b.key);
-      return left?.count===5 && right?.count===5 ? [[left.value-1,right.value-1]] : [];
+  const returns = assets.map(asset=>{
+    const values = dates.map(date=>{
+      const quote = performanceQuote(asset,date,base,prices);
+      return quote ? quote.price*quote.fx : null;
     });
-    return paired.length>=12 ? performanceCorrelation(paired.map(row=>row[0]),paired.map(row=>row[1])) : null;
-  }))};
+    return periods.map(([start,end])=>values.slice(start,end+1).every(value=>value>0) ? values[end]/values[start]-1 : null);
+  });
+  const minimum = weekly ? 12 : performanceMinimum.ratios;
+  const values = assets.map(()=>Array(assets.length).fill(null));
+  const sampleCounts = assets.map(()=>Array(assets.length).fill(0));
+  for (let i=0;i<assets.length;i++) {
+    for (let j=i;j<assets.length;j++) {
+      const left = [], right = [];
+      for (const [k,move] of returns[i].entries()) {
+        const other = returns[j][k];
+        if (fnum(move) && fnum(other)) {left.push(move);right.push(other);}
+      }
+      sampleCounts[i][j] = sampleCounts[j][i] = left.length;
+      if (left.length>=minimum) values[i][j] = values[j][i] = performanceCorrelation(left,right);
+    }
+  }
+  return {labels:assets.map(row=>row.label),observations:periods.length,minimum,values,sampleCounts};
 }
 
 function performanceAttribution(rows,first,last,sectors) {
@@ -203,7 +212,7 @@ function performanceCorrelation(a,b) {
   return scale>1e-14 ? Math.min(1,Math.max(-1,performanceCovariance(a,b)/scale)) : null;
 }
 
-function performanceRisk(rows,benchmark,drawdown,annualRate=null,{matrix=true}={}) {
+function performanceRisk(rows,benchmark,drawdown,annualRate=null) {
   const changes = rows.slice(1).map(row=>row.change);
   if (!changes.length) return null;
   const observations = changes.length, annual = Math.sqrt(252);
@@ -230,20 +239,14 @@ function performanceRisk(rows,benchmark,drawdown,annualRate=null,{matrix=true}={
   const lots = new Map();
   for (const [i,step] of rows.slice(1).entries()) {
     for (const part of step.parts) {
-      if (!lots.has(part.key)) lots.set(part.key,{key:part.key,label:performanceLabel(part.row),weights:0,returns:[],contribution:Array(observations).fill(0)});
+      if (!lots.has(part.key)) lots.set(part.key,{key:part.key,label:performanceLabel(part.row),weights:0,contribution:Array(observations).fill(0)});
       const lot = lots.get(part.key);
       lot.weights += part.weight;
-      lot.returns[i] = part.move;
       lot.contribution[i] = part.price+part.fx;
     }
   }
   const assets = [...lots.values()].map(lot=>({...lot,weight:lot.weights/observations,
     risk:stable && variance>1e-14 ? performanceCovariance(lot.contribution,changes)/variance : null}));
-  const top = matrix ? assets.slice().sort((a,b)=>b.weight-a.weight).slice(0,12) : [];
-  const correlations = top.map(a=>top.map(b=>{
-    const paired = a.returns.flatMap((value,i)=>fnum(b.returns[i]) ? [[value,b.returns[i]]] : []);
-    return paired.length>=performanceMinimum.ratios ? performanceCorrelation(paired.map(row=>row[0]),paired.map(row=>row[1])) : null;
-  }));
   return {observations,volatility:observations>=performanceMinimum.volatility ? Math.sqrt(variance)*annual : null,maximum:drawdown?.decline ?? null,
     sharpe:excessDeviation>1e-7 ? performanceMean(excess)/excessDeviation*annual : null,
     sortino:downside>1e-7 ? performanceMean(excess)/downside*annual : null,
@@ -251,7 +254,7 @@ function performanceRisk(rows,benchmark,drawdown,annualRate=null,{matrix=true}={
     correlation:stable && market ? performanceCorrelation(changes,market) : null,
     calmar:cagr!==null && drawdown?.decline<0 ? cagr/(-drawdown.decline) : null,
     var:tail.length ? Math.max(0,-tail.at(-1)) : null,cvar:tail.length ? Math.max(0,-performanceMean(tail)) : null,
-    upside:capture(true),downside:capture(false),assets:assets.sort((a,b)=>Math.abs(b.risk??0)-Math.abs(a.risk??0)),top,matrix:correlations};
+    upside:capture(true),downside:capture(false),assets:assets.sort((a,b)=>Math.abs(b.risk??0)-Math.abs(a.risk??0))};
 }
 
 function performanceRolling(rows,benchmark,metric) {
@@ -297,7 +300,7 @@ function performanceCompareTrades(before,after,from,to,base,prices,mix) {
   const benchmark = performanceBenchmark(rows.map(row=>row.date),base,prices,mix);
   const calculate = days=>{
     const series = performanceSeries(days.filter(day=>day.date>=first && day.date<=last),base,prices).rows;
-    return performanceRisk(series,benchmark,performanceDrawdown(series),null,{matrix:false});
+    return performanceRisk(series,benchmark,performanceDrawdown(series));
   };
   return {from:first,to:last,expected,benchmarkAvailable:Boolean(benchmark),missing,before:calculate(original),after:calculate(adjusted)};
 }

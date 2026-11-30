@@ -291,11 +291,11 @@ function requestSimulationHistory() {
   }
 }
 
-function exportRiskMetrics(risk) {
+function exportRiskMetrics(risk,positions,correlationMatrix) {
   if (!risk) return null;
-  const {assets,top,matrix,...metrics} = risk;
-  return {...metrics,assets:assets.map(({key,label,weight,risk:contribution})=>({key,label,weight,contribution})),
-    correlationMatrix:{labels:top.map(row=>row.label),values:matrix}};
+  const {assets,...metrics} = risk;
+  return {...metrics,assets:(positions ?? assets).map(({key,label,weight,risk:contribution,currentWeight})=>({key,label,weight,contribution,currentWeight})),
+    ...(correlationMatrix ? {correlationMatrix} : {})};
 }
 
 function exportReturnRows(series,detailed=false) {
@@ -331,6 +331,9 @@ function exportAnalysis(mode) {
   const risk = analysisDataset(riskView.range,now,{recordedOnly:Boolean(analysisPreferences.recordedOnly)});
   const rate = analysisAnnualRate(base,risk.result.rows.at(-1)?.date);
   const riskMetrics = performanceRisk(risk.result.rows,risk.bench,risk.drawdown,rate);
+  const riskAssets = currentRiskAssets(risk);
+  const correlationMatrix = riskHoldingCorrelation(riskAssets,risk.requested);
+  const {values:weeklyMatrix,...weeklySample} = riskHoldingCorrelation(riskAssets,risk.requested,true);
   const {before,after,beforeConcentration,afterConcentration,stress,errors,funding} = simulationAnalysis ?? {};
   const comparison = simulationRiskDataset();
   const sectors = before ? sectorExposure(before,portfolio,demo) : null;
@@ -347,8 +350,10 @@ function exportAnalysis(mode) {
   const historical = full ? Object.fromEntries([...Object.keys(navRangeMonths),"mtd","ytd"].map(range=>{
     const data = analysisDataset(range,now);
     const metrics = performanceRisk(data.result.rows,data.bench,data.drawdown,rate);
+    const correlation = range===riskView.range ? correlationMatrix : riskHoldingCorrelation(riskAssets,data.requested);
     return [range,{nav:exportNav(range),performance:exportPerformanceWindow(range,data,true),
-      risk:{metrics:exportRiskMetrics(metrics),drawdown:data.drawdown,
+      risk:{metrics:exportRiskMetrics(metrics,riskContributionAssets(metrics,riskAssets),correlation),
+        ...(!metrics ? {correlationMatrix:correlation} : {}),drawdown:data.drawdown,
         rolling:Object.fromEntries(rollingMetrics.map(key=>[key,performanceRolling(data.result.rows,data.bench,key)]))}}];
   })) : null;
   const span = navRangeDates("year",now);
@@ -374,9 +379,11 @@ function exportAnalysis(mode) {
     nav:exportNav(navView.range),performance,
     risk:{range:riskView.range,requested:risk.requested,recordedOnly:risk.recordedOnly,annualRiskFreeRate:rate,
       minimumSamples:performanceMinimum,points:exportReturnRows(risk.result.rows,full),benchmarkPoints:exportReturnRows(risk.bench),
-      missing:risk.result.missing ?? [],drawdown:risk.drawdown,metrics:exportRiskMetrics(riskMetrics),
+      missing:risk.result.missing ?? [],drawdown:risk.drawdown,
+      metrics:exportRiskMetrics(riskMetrics,riskContributionAssets(riskMetrics,riskAssets),correlationMatrix),
+      ...(!riskMetrics ? {correlationMatrix} : {}),
       attribution:riskAttribution.attribution,benchmarks:riskAttribution.benchmarks,
-      weeklyCorrelation:riskMetrics ? performanceWeeklyCorrelation(risk.result.rows,riskMetrics.top) : null,
+      weeklyCorrelation:{...weeklySample,matrix:weeklyMatrix},
       drawdownBudget:{limit:analysisDrawdownLimit(),...drawdownBudget(risk.drawdown?.current,analysisDrawdownLimit())},
       rolling:Object.fromEntries(rollingMetrics.map(key=>[key,performanceRolling(risk.result.rows,risk.bench,key)]))},
     ...(full?{history:{windows:historical,loading:performanceLoading||navBusy,missingSymbols:[...relevantSymbols].filter(symbol=>!performancePrices.has(symbol)),

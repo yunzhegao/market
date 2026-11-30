@@ -54,7 +54,7 @@ const performanceRiskMetrics = [
 const performanceRiskDefinitions = [
   ...performanceRiskMetrics.map(([,label,,meaning])=>[label,meaning]),
   ["持仓波动风险贡献","单项持仓每期收益贡献与组合收益的协方差，除以组合收益方差。合计约 100%，负值表示该项在此区间分散了部分波动。"],
-  ["持仓相关性矩阵","按平均权重列出最多 12 项资产。每对使用两项同时持有且有报价的日收益计算 Pearson 相关系数。"],
+  ["持仓相关性矩阵","按选定账户的当前持仓列出全部资产。采用所选区间内可对齐的复权收益和汇率计算 Pearson 相关系数，每对至少 60 个日收益或 12 个完整周收益。"],
 ];
 const performancePp = value => fnum(value) ? plus(value*100)+" pp" : "—";
 const performancePercent = value => fnum(value) ? fmt(value*100)+"%" : "—";
@@ -258,7 +258,7 @@ function renderPerformanceAccounts(accounts,from,to,base) {
     const change = rows.at(-1).value/rows[0].value-1;
     const drawdown = performanceDrawdown(rows);
     const history = {rows,simulated:rows.slice(1).filter(row=>row.estimated).length};
-    const volatility = performanceRisk(rows,null,drawdown,null,{matrix:false})?.volatility;
+    const volatility = performanceRisk(rows,null,drawdown)?.volatility;
     return [td(esc(name)),td(performanceSigned(change)),td(performancePercent(drawdown?.decline)),td(performancePercent(volatility)),td(esc(performanceProvenance(history)))];
   }));
 }
@@ -337,7 +337,29 @@ function analysisDataset(range,now,{recordedOnly=false,account=performanceScope(
     [key,performanceBenchmark(rows.map(row=>row.date),base,performancePrices,mix)]));
   const bench = comparisons[performanceReference()];
   const drawdown = performanceDrawdown(rows);
-  return {requested,recordedOnly:recordedOnly&&!scenario,result,comparisons,bench,drawdown,scenario:Boolean(scenario)};
+  return {requested,account,recordedOnly:recordedOnly&&!scenario,result,comparisons,bench,drawdown,scenario:Boolean(scenario)};
+}
+
+function currentRiskAssets({account,scenario}) {
+  const report = scenario ? simulationAnalysis?.after : simulationAnalysis?.before;
+  const positions = (report?.values ?? portfolio.positions).filter(row=>row.quantity>0 && (account===null || row.account===account));
+  const assets = mergeAssets(positions);
+  const nav = sum(assets,"marketValue");
+  return assets.map(row=>({...row,key:performanceKey(row),label:performanceLabel(row),
+    currentWeight:nav>0 && fnum(row.marketValue) ? row.marketValue/nav : null}))
+    .sort((a,b)=>(b.currentWeight??-1)-(a.currentWeight??-1) || a.label.localeCompare(b.label));
+}
+
+function riskContributionAssets(risk,assets) {
+  const current = new Map(assets.map(row=>[row.key,row]));
+  const historical = risk?.assets ?? [];
+  const known = new Set(historical.map(row=>row.key));
+  return [...historical.map(row=>({...row,currentWeight:current.has(row.key) ? current.get(row.key).currentWeight : 0})),
+    ...assets.filter(row=>!known.has(row.key)).map(({key,label,currentWeight})=>({key,label,currentWeight,weight:null,risk:null}))];
+}
+
+function riskHoldingCorrelation(assets,requested,weekly=false) {
+  return performanceHoldingCorrelation(assets,requested,portfolio.base,demo ? new Map() : performancePrices,weekly);
 }
 
 function renderRiskContribution(assets) {
@@ -380,7 +402,8 @@ function renderRiskAnalysis() {
     ? "美国 3 个月期国债 · "+reference[0]+" · "+performancePercent(rate)
     : "同币种无风险率待填";
   const risk = performanceRisk(rows,bench,drawdown,rate);
-  riskView.report = {...data,rate,risk};
+  const assets = currentRiskAssets(data);
+  riskView.report = {...data,rate,risk,assets};
   renderRiskOverview(riskView.report);
   by("risk-account").textContent = account ?? "全部账户";
   by("risk-rate-currency").textContent = base;
@@ -394,8 +417,19 @@ function renderRiskAnalysis() {
     : [recordedOnly && !performanceLoading && result.expected<2 ? "区间内基于持仓记录的估值点不足两个。" : historicalAvailability()];
   if (result.missing?.length) notes.push("缺少 "+result.missing.slice(0,5).join("、"));
   by("risk-status").textContent = notes.join(" · ");
-  by("risk-data").hidden = !risk;
+  by("risk-data").hidden = !risk && !assets.length;
   by("risk-metrics").hidden = !risk;
+  const contributions = riskContributionAssets(risk,assets);
+  by("risk-contribution-wrap").hidden = !contributions.length;
+  const observations = risk?.observations ?? 0, threshold = performanceMinimum.ratios;
+  const frame = observations>=threshold ? "" : " 波动风险贡献至少需要 "+threshold+" 期，当前 "+observations+" 期。";
+  by("risk-contribution-note").textContent = "当前权重按最新可用估值计算，历史贡献沿用所选区间的持仓口径。"+frame;
+  table("risk-contribution",["持仓","当前资金权重","区间平均权重","区间波动风险占比"],contributions.map(row=>[
+    td(esc(row.label)),td(performancePercent(row.currentWeight)),td(performancePercent(row.weight)),td(performancePercent(row.risk)),
+  ]));
+  renderRiskContribution(contributions);
+  renderRiskCorrelation();
+  for (const view of rollingRiskViews) by(view.prefix).hidden = !risk;
   if (!risk) {
     for (const view of rollingRiskViews) view.plot = null;
     return;
@@ -405,37 +439,27 @@ function renderRiskAnalysis() {
     const why = fnum(value) ? "" : '<small>'+esc(riskMetricMissing(key,risk,bench,rate,rows))+'</small>';
     return '<div><dt>'+esc(label)+'</dt><dd>'+(pct?performancePercent(value):fmt(value))+'</dd>'+why+'</div>';
   }).join("");
-  const threshold = performanceMinimum.ratios;
-  const enough = risk.observations>=threshold;
-  const frame = enough ? "" : "至少需要 "+threshold+" 期。当前 "+risk.observations+" 期。";
-  by("risk-contribution-note").textContent = frame;
-  by("risk-correlation-note").textContent = frame;
-  by("risk-contribution-wrap").hidden = !enough;
-  by("risk-correlation-wrap").hidden = !enough;
-  if (enough) {
-    table("risk-contribution",["持仓","平均资金权重","波动风险占比"],risk.assets.map(row=>[
-      td(esc(row.label)),td(performancePercent(row.weight)),td(performancePercent(row.risk)),
-    ]));
-    renderRiskContribution(risk.assets);
-  }
-  renderRiskCorrelation();
   for (const view of rollingRiskViews) renderRollingRisk(view);
 }
 
 function renderRiskCorrelation() {
-  const risk = riskView.report?.risk;
-  if (!risk) return;
+  if (!riskView.report) return;
+  const {assets,requested,scenario} = riskView.report;
   const weekly = by("risk-correlation-frequency").value==="week";
-  const sample = weekly ? performanceWeeklyCorrelation(riskView.report.result.rows,risk.top)
-    : {observations:risk.observations,matrix:risk.matrix};
-  const enough = sample.observations>=(weekly?12:performanceMinimum.ratios);
-  by("risk-correlation-wrap").hidden = !enough;
-  by("risk-correlation-note").textContent = weekly
-    ? "按新加坡时间周六估值对齐 · "+sample.observations+" 个完整周 · 每对持仓至少需 12 周"
-    : enough ? "" : "至少需要 "+performanceMinimum.ratios+" 期。当前 "+sample.observations+" 期。";
-  if (enough) table("risk-correlation",["持仓",...risk.top.map(row=>row.label)],sample.matrix.map((row,i)=>[
-    td(esc(risk.top[i].label)),...row.map(value=>fnum(value) ? '<td class="correlation-cell '+(value<0 ? "correlation-negative" : "correlation-positive")
-      +'" style="--correlation-intensity:'+Math.min(84,Math.abs(value)*84).toFixed(1)+'%">'+fmt(value)+'</td>' : td("—")),
+  const {labels,observations,minimum,values,sampleCounts} = riskHoldingCorrelation(assets,requested,weekly);
+  by("risk-correlation-wrap").hidden = !labels.length;
+  by("risk-correlation-note").textContent = labels.length ? (scenario ? "模拟持仓" : "当前持仓")+" "+labels.length+" 项 · 区间内 "+observations
+    +(weekly ? " 个完整周，每对至少需 " : " 个日收益时点，每对至少需 ")+minimum+" 个共同样本。缺少样本或收益无波动时显示 —。"
+    : "所选账户暂无当前持仓。";
+  if (!labels.length) return;
+  table("risk-correlation",["持仓",...labels],values.map((row,i)=>[
+    '<th scope="row">'+esc(labels[i])+'</th>',...row.map((value,j)=>{
+      const count = sampleCounts[i][j];
+      const note = count+" 个共同样本"+(count<minimum ? "，样本不足" : fnum(value) ? "" : "，收益无有效波动");
+      const attrs = ' title="'+esc(note)+'"';
+      return fnum(value) ? '<td'+attrs+' class="correlation-cell '+(value<0 ? "correlation-negative" : "correlation-positive")
+        +'" style="--correlation-intensity:'+Math.min(84,Math.abs(value)*84).toFixed(1)+'%">'+fmt(value)+'</td>' : '<td'+attrs+'>—</td>';
+    }),
   ]));
 }
 

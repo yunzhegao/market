@@ -17,13 +17,13 @@
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
   <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
-  <script defer src="./assets/performance-model.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-performance.js?v=grid-3"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=grid-3"></script>
+  <script defer src="./assets/performance-model.js?v=holdings-risk-1"></script>
+  <script defer src="./assets/portfolio-performance.js?v=holdings-risk-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=holdings-risk-1"></script>
   <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
   <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
   <script defer src="./assets/portfolio-real-risk.js?v=grid-3"></script>
-  <script defer src="./assets/portfolio.js?v=grid-3"></script>
+  <script defer src="./assets/portfolio.js?v=holdings-risk-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -206,7 +206,7 @@
           <p class="work-note" id="risk-correlation-note"></p>
           <div id="risk-correlation-wrap">
             <div class="correlation-legend"><span>−1 负相关</span><i aria-hidden="true"></i><span>0</span><i aria-hidden="true"></i><span>+1 正相关</span></div>
-            <div class="work-table-wrap"><table class="work-table risk-matrix" id="risk-correlation"></table></div>
+            <div class="work-table-wrap" tabindex="0" role="region" aria-label="持仓相关性矩阵，可横向滚动"><table class="work-table risk-matrix" id="risk-correlation" aria-labelledby="risk-correlation-title"></table></div>
           </div>
         </section>
         <section class="panel work-panel grid-half" id="risk-rolling" aria-labelledby="risk-rolling-title">

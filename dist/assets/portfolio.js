@@ -330,8 +330,8 @@ function showAttribution(report) {
 }
 
 function showExposure(report,sectors) {
-  const rows = report.underlying;
-  table("lookthrough-table",["标的","直接持有","ETF 间接持有","合计敞口","间接来源"],rows.slice(0,15).map(row=>[
+  const rows = report.underlying.filter((row,index)=>index<15 || row.direct>0);
+  table("lookthrough-table",["标的","直接持有","ETF 间接持有","合计敞口","间接来源"],rows.map(row=>[
     td(esc(row.symbol)),td(ratio(navWeight(row.direct,report.nav))),
     td(row.indirect>0?ratio(navWeight(row.indirect,report.nav)):'<small>已录入成分未发现</small>'),
     td('<strong>'+ratio(navWeight(row.total,report.nav))+'</strong>'),td(esc([...row.funds.keys()].join(", ")||"—")),
@@ -343,7 +343,7 @@ function showExposure(report,sectors) {
     return source.useAutomatic && source.reference ? [fund+" 参考 "+source.reference] : [];
   });
   by("lookthrough-coverage").textContent = "ETF 成分覆盖 "+ratio(report.coverage);
-  by("lookthrough-note").textContent = (fnum(report.coverage)
+  by("lookthrough-note").textContent = "表中列出敞口排名前 15 项以及其他已计价的直接持股。"+(fnum(report.coverage)
     ? "覆盖率按已计价股票型 ETF 市值加权。其余成分敞口未知，表中合计为已知值。"
       +(references.length ? " 同指数参考权重为估算（"+references.join("、")+"）。" : "")
     : "暂无可计价的股票型 ETF。");
