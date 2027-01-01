@@ -20,11 +20,11 @@
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
   <script defer src="./assets/performance-model.js?v=session-stress-1"></script>
   <script defer src="./assets/portfolio-performance.js?v=session-stress-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=flow-r4"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=compact-download"></script>
   <script defer src="./assets/portfolio-journal.js?v=flow-r4"></script>
   <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
   <script defer src="./assets/portfolio-real-risk.js?v=session-stress-1"></script>
-  <script defer src="./assets/portfolio.js?v=session-stress-1"></script>
+  <script defer src="./assets/portfolio.js?v=compact-download"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -241,15 +241,25 @@
     <form class="dialog-body" id="editor-form">
       <div id="editor-content"></div>
       <p class="work-error" id="editor-error" role="alert"></p>
+      <div id="editor-download" class="work-note" style="overflow-wrap:anywhere" role="status"></div>
       <div class="editor-actions"><button id="editor-add" type="button" class="compact-button">添加一行</button><div class="page-tools"><button id="editor-example" type="button" class="text-button">下载示例 JSON</button><button id="editor-export" type="button" class="compact-button">导出备份</button><button type="submit" class="solid-button">保存</button></div></div>
     </form>
   </dialog>
   <dialog id="analysis-export-dialog" class="editor-dialog" aria-labelledby="analysis-export-title">
     <div class="dialog-header"><h2 id="analysis-export-title">导出组合分析</h2><form method="dialog"><button class="close-button" aria-label="关闭">×</button></form></div>
     <div class="dialog-body">
-      <p class="work-note">当前视图包含两页所选区间。完整历史另含全部区间及复算所需的行情、汇率和持仓记录。</p>
+      <p class="work-note">日常查看选「当前视图」。完整历史另含各区间分析、行情、汇率和历史持仓。ZIP 解压后与完整历史 JSON 内容相同。</p>
       <p class="work-note" id="export-history-status" role="status"></p>
-      <div class="page-tools"><button type="button" class="compact-button" id="export-analysis-current">导出当前视图</button><button type="button" class="solid-button" id="export-analysis-full">导出完整历史数据</button></div>
+      <div class="page-tools">
+        <button type="button" class="compact-button" id="export-analysis-current">当前视图 JSON</button>
+        <button type="button" class="compact-button" id="export-analysis-full">完整历史 JSON</button>
+        <button type="button" class="solid-button" id="export-analysis-zip">完整历史 ZIP</button>
+      </div>
+      <div class="page-tools" style="border-top:1px solid var(--line);margin-top:.9rem;padding-top:.65rem">
+        <button type="button" class="compact-button" id="export-analysis-backup">组合备份 JSON</button>
+        <span class="work-note">换设备或恢复持仓、私人流水时使用。分析报表不能还原流水。</span>
+      </div>
+      <p id="export-result" class="work-note" style="overflow-wrap:anywhere" role="status" aria-live="polite"></p>
     </div>
   </dialog>
   <dialog id="journal-dialog" class="editor-dialog journal-dialog" aria-labelledby="journal-entry-title">

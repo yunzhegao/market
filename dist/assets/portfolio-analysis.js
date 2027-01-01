@@ -330,7 +330,9 @@ function exportPerformanceWindow(range,data,detailed=false) {
   };
 }
 
-function exportAnalysis(mode) {
+function makeAnalysisFile(mode) { return exportAnalysis(mode,makePortfolioFile); }
+
+function exportAnalysis(mode,emit=downloadPortfolioFile) {
   const now = Date.now(), base = portfolio.base, full = mode==="full";
   const account = performanceScope();
   const risk = analysisDataset(riskView.range,now,{recordedOnly:Boolean(analysisPreferences.recordedOnly)});
@@ -366,8 +368,10 @@ function exportAnalysis(mode) {
   const span = navRangeDates("year",now);
   const allNavDates = navDays(portfolio.navHistory,now,"year");
   const relevantSymbols = new Set(full ? performanceSymbols(portfolio,span.from,span.to) : []);
-  downloadPortfolioFile(full?"组合分析完整历史":"组合分析",portfolio.name,{
-    schema:2,mode,base,account,demo,simulatedView:risk.scenario,
+  const loading=performanceLoading||navBusy;
+  const title=full ? (loading?"组合分析已有历史":"组合分析完整历史") : "组合分析";
+  return emit(title,portfolio.name,{
+    schema:2,mode,base,account,demo,simulatedView:risk.scenario,loading,
     units:{money:base,return:"小数（0.01 等于 1%）",concentration:"百分数（1 等于 1%）"},
     holdings:exportAttributedHoldings(before),
     cryptoExposure:before ? (() => {
@@ -427,11 +431,87 @@ function syncAnalysisRanges() {
   }
 }
 
+// A single UTF-8 JSON entry in a standard ZIP. The browser gzip stream already
+// contains the raw DEFLATE payload and its CRC32. Reject unexpected headers.
+async function compressReport(filename,json) {
+  const stream=json.stream().pipeThrough(new CompressionStream("gzip"));
+  const gzip=new Uint8Array(await new Response(stream).arrayBuffer());
+  if (gzip.length<18 || gzip[0]!==31 || gzip[1]!==139 || gzip[2]!==8 || gzip[3]!==0 || json.size>=0xffffffff)
+    throw new Error("浏览器压缩格式不兼容");
+  const name=new TextEncoder().encode(filename);
+  const raw=gzip.subarray(10,gzip.length-8);
+  const trailer=new DataView(gzip.buffer,gzip.length-8);
+  if (trailer.getUint32(4,true)!==json.size || name.length>65535 || raw.length+name.length+30>=0xffffffff)
+    throw new Error("文件过大或压缩不完整");
+  const stamp=new Date();
+  const common=new DataView(new ArrayBuffer(26));
+  common.setUint16(0,20,true);
+  common.setUint16(2,0x800,true);
+  common.setUint16(4,8,true);
+  common.setUint16(6,(stamp.getHours()<<11)|(stamp.getMinutes()<<5)|(stamp.getSeconds()>>1),true);
+  common.setUint16(8,((stamp.getFullYear()-1980)<<9)|((stamp.getMonth()+1)<<5)|stamp.getDate(),true);
+  common.setUint32(10,trailer.getUint32(0,true),true);
+  common.setUint32(14,raw.length,true);
+  common.setUint32(18,json.size,true);
+  common.setUint16(22,name.length,true);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);
+  end.setUint16(8,1,true);
+  end.setUint16(10,1,true);
+  end.setUint32(12,46+name.length,true);
+  end.setUint32(16,30+name.length+raw.length,true);
+  return new Blob([new Uint8Array([80,75,3,4]),common,name,raw,
+    new Uint8Array([80,75,1,2,20,0]),common,new Uint8Array(14),name,end],{type:"application/zip"});
+}
+
+const analysisExportModes=["current","full","zip","backup"];
+let activeReport=null;
 function renderExportAvailability() {
-  const button = by("export-analysis-full");
-  if (!button) return;
-  button.disabled = performanceLoading || navBusy;
-  by("export-history-status").textContent = button.disabled ? "正在补充历史行情和估值。" : "行情缺项会在导出文件中标记。";
+  const status=by("export-history-status");
+  if (!status) return;
+  const pending=performanceLoading || navBusy;
+  for (const mode of analysisExportModes) {
+    const button=by("export-analysis-"+mode);
+    if (button) button.disabled=Boolean(activeReport);
+  }
+  by("export-analysis-full").textContent=pending?"已有历史 JSON":"完整历史 JSON";
+  by("export-analysis-zip").textContent=pending?"已有历史 ZIP":"完整历史 ZIP";
+  status.textContent=pending ?
+    "正在补充行情或估值。现在导出会标记为加载中，稍后可再导出。组合备份不受影响。" :
+    "文件在本机生成。分析中缺少的行情会单独标记。";
+}
+
+async function saveAnalysisReport(mode) {
+  if (activeReport) return;
+  const host=by("export-result");
+  const token=activeReport={};
+  const loading=performanceLoading || navBusy;
+  clearDownload(host);
+  host.textContent="正在生成文件…";
+  renderExportAvailability();
+  try {
+    const backup=mode==="backup";
+    const report=backup ? makeBackupFile() : makeAnalysisFile(mode==="zip"?"full":mode);
+    const json=compactJsonBlob(report.data);
+    let filename=report.filename, file=json;
+    let note=loading && !backup ? "生成时仍在补充行情，文件仅含当时可用的数据。" : "";
+    if (mode==="zip") {
+      host.textContent="正在压缩 "+exportSize(json.size)+" 的分析文件…";
+      try {
+        file=await compressReport(filename,json);
+        filename=filename.replace(/\.json$/i,".zip");
+        note+="解压后为 "+exportSize(json.size)+" 的 JSON。";
+      } catch {
+        note+="当前浏览器未能压缩，已改用紧凑 JSON。";
+      }
+    }
+    if (activeReport===token) offerDownload(host,filename,file,note);
+  } catch (error) {
+    if (activeReport===token) host.textContent="导出失败 · "+error.message+
+      (mode==="backup"?"。请保留本机数据。":"。可先单独导出组合备份，保留本机流水。");
+  } finally {
+    if (activeReport===token) {activeReport=null;renderExportAvailability();}
+  }
 }
 
 function initPortfolioAnalysis() {
@@ -441,13 +521,15 @@ function initPortfolioAnalysis() {
   syncAnalysisRanges();
   const dialog = by("analysis-export-dialog");
   by("export-analysis")?.addEventListener("click",()=>{
+    clearDownload(by("export-result"));
     renderExportAvailability();
     dialog.showModal();
   });
-  for (const mode of ["current","full"]) by("export-analysis-"+mode)?.addEventListener("click",()=>{
-    exportAnalysis(mode);
-    dialog.close();
+  dialog?.addEventListener("close",()=>{
+    activeReport=null;
+    clearDownload(by("export-result"));
   });
+  for (const mode of analysisExportModes) by("export-analysis-"+mode)?.addEventListener("click",()=>saveAnalysisReport(mode));
   for (const [key,{defaultLimit}] of Object.entries(concentrationFields)) {
     const input = by("concentration-"+key+"-limit");
     if (!input) continue;

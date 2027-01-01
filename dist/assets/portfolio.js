@@ -154,13 +154,54 @@ async function refreshPortfolioQuotes() {
   } finally {quotesLoading=false;}
 }
 
+function compactJsonBlob(data) {
+  // Keep the original schema and numerical precision, omit formatting whitespace.
+  return new Blob([JSON.stringify(data)],{type:"application/json;charset=utf-8"});
+}
+
 function downloadJson(filename, data) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
-  const link = document.createElement("a");
-  link.download = filename;
-  link.href = url;
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(compactJsonBlob(data));
+  const link=document.createElement("a");
+  link.download=filename;
+  link.href=url;
+  link.hidden=true;
+  document.body.append(link);
+  try { link.click(); }
+  finally {
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
+}
+
+function exportSize(bytes) {
+  return bytes>=1000000 ? fmt(bytes/1000000)+" MB" : fmt(bytes/1000,1)+" KB";
+}
+
+// Keep a real, user-clickable link inside the modal in case automatic download
+// is blocked. Defer revocation so closing the dialog does not cancel a save.
+const exportUrls=new Map();
+function clearDownload(host) {
+  if (!host) return;
+  const url=exportUrls.get(host);
+  if (url) {
+    exportUrls.delete(host);
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
+  host.replaceChildren();
+}
+
+function offerDownload(host,filename,blob,note="") {
+  clearDownload(host);
+  const url=URL.createObjectURL(blob);
+  exportUrls.set(host,url);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=filename;
+  link.className="text-button";
+  link.style.textDecoration="underline";
+  link.textContent="点击保存文件";
+  host.append("已生成 "+filename+"（"+exportSize(blob.size)+"）。"+note+"未自动下载时，",link,"。");
+  try { link.click(); } catch { /* The saved link remains available. */ }
 }
 
 function publicPositions() {
@@ -228,7 +269,7 @@ function attributionTimes(report, valuedOnly = false) {
   const markets = new Map();
   const fxCurrencies = new Set();
   let manualPrices = false;
-  for (const row of report.values.filter(row=>fnum(valuedOnly ? row.marketValue : row.totalImpact))) {
+  for (const row of report.values.filter(row=>valuedOnly ? fnum(row.marketValue) : attributionAsset(row) && fnum(row.totalImpact))) {
     if (row.kind !== "cash") {
       const quote = portfolioQuote(row);
       if (quote) {
@@ -305,9 +346,7 @@ function showHoldings(report) {
       td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":"手动价")+'</small>'+closeReference),
       td(money(row.marketValue)+(row.incomplete?'<small>有待补数据</small>':"")),
       td(ratio(navWeight(row.marketValue,report.nav))),
-      td(signedMoney(row.totalImpact)),
-      td(signedMoney(row.priceImpact)),
-      td(signedMoney(row.fxImpact)),
+      ...[row.totalImpact,row.priceImpact,row.fxImpact].map(value=>td(attributionAsset(row) ? signedMoney(value) : "—")),
     ];
   });
   table("holdings-table",["持仓","组合角色","数量","本币估值价","市值","占比","变动贡献","价格","汇率"],cells,"请添加持仓");
@@ -315,11 +354,11 @@ function showHoldings(report) {
 }
 
 function showAttribution(report) {
-  const rows = mergeAssets(report.values).filter(row=>fnum(row.totalImpact) && Math.abs(row.totalImpact)>=.005)
+  const rows = mergeAssets(report.values.filter(attributionAsset)).filter(row=>fnum(row.totalImpact) && Math.abs(row.totalImpact)>=.005)
     .sort((a,b)=>b.totalImpact-a.totalImpact);
   const gain = rows.filter(row=>row.totalImpact>0).slice(0,4);
   const loss = rows.filter(row=>row.totalImpact<0).slice(-4);
-  const entries = [...gain,...loss].map(row=>[row.kind==="cash" ? row.currency+" 现金" : row.symbol,row.totalImpact]);
+  const entries = [...gain,...loss].map(row=>[row.symbol,row.totalImpact]);
   by("pnl-label").textContent = portfolio.base;
   by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",report.fxImpact]].map(([label,value])=>
     '<div><dt>'+label+'</dt><dd class="'+tone(value)+'">'+plus(value)+'</dd></div>').join("");
@@ -478,8 +517,6 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
   }
   if (portfolioSimulationPage) {
     renderSimulationAllocation(report,comparisonAfter,sectors,afterSectors);
-    renderJointStress();
-    renderRealBudget();
   }
 }
 
@@ -714,7 +751,7 @@ by("editor-form").addEventListener("submit",async event=>{
   } catch (error) {by("editor-error").textContent = error.message;}
 });
 
-function downloadPortfolioFile(prefix,rawName,data) {
+function makePortfolioFile(prefix,rawName,data) {
   const name = normalizePortfolioName(rawName);
   const filenameName = name.replace(/[<>:"/\\|?*]+/g,"-").replace(/^[.\s-]+|[.\s-]+$/g,"") || defaultPortfolioName;
   const formatter = new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",
@@ -723,13 +760,30 @@ function downloadPortfolioFile(prefix,rawName,data) {
   const date = [year,month,day].join("-");
   const time = [hour,minute,second];
   const exportedAt = date+"T"+time.join(":");
-  downloadJson(prefix+"-"+filenameName+"-"+date+"_"+time.join("-")+".json",{name,exportedAt,...data});
+  const filename=prefix+"-"+filenameName+"-"+date+"_"+time.join("-")+".json";
+  return {filename,data:{name,exportedAt,...data}};
+}
+
+function downloadPortfolioFile(prefix,rawName,data) {
+  const report=makePortfolioFile(prefix,rawName,data);
+  downloadJson(report.filename,report.data);
+}
+
+function makeBackupFile() {
+  const {name:savedName,journalId,...data} = portfolio;
+  const localJournal = !demo && journalId ? readPrivateJournal(journalId) : null;
+  return makePortfolioFile("组合备份",editor?.mode==="positions" ? editor.name : savedName,{...data,...(localJournal?{localJournal}:{})});
 }
 
 function exportPortfolio() {
-  const {name:savedName,journalId,...data} = portfolio;
-  const localJournal = !demo && journalId ? readPrivateJournal(journalId) : null;
-  downloadPortfolioFile("组合备份",editor?.mode==="positions" ? editor.name : savedName,{...data,...(localJournal?{localJournal}:{})});
+  const host=by("editor-download");
+  clearDownload(host);
+  try {
+    const report=makeBackupFile();
+    offerDownload(host,report.filename,compactJsonBlob(report.data));
+  } catch(error) {
+    host.textContent="备份失败 · "+error.message+"。请保留本机数据。";
+  }
 }
 
 async function restorePortfolioBackup(raw) {
@@ -792,6 +846,7 @@ importInput.addEventListener("change",async ()=>{
   importButton.disabled = true;
   try {
     if (file.size>50*1024*1024) throw new Error("JSON 文件不能超过 50 MB。");
+    if (/\.zip$/i.test(file.name??"")) throw new Error("请先解压 ZIP，再导入其中的 JSON。恢复流水请使用组合备份。");
     const raw = JSON.parse(await file.text());
     await portfolioDatabaseReady;
     const journal = raw?.localJournal ?? raw;
@@ -892,6 +947,7 @@ for (const [button,mode] of [["edit-portfolio","positions"],["enter-first","posi
   by(button)?.addEventListener("click",()=>edit(mode));
 }
 by("editor-export").addEventListener("click",exportPortfolio);
+editorDialog.addEventListener("close",()=>clearDownload(by("editor-download")));
 for (const id of ["download-example","editor-example"]) {
   by(id)?.addEventListener("click",()=>downloadJson("Market-Portfolio-Example.json",{base:sample.base,positions:sample.positions}));
 }
