@@ -2174,7 +2174,7 @@ function validNavDate(date) {
 }
 
 function normalizeNavHistory(raw) {
-  if (!Array.isArray(raw?.snapshots) || raw.snapshots.length > navHistoryDays+3) return null;
+  if (!Array.isArray(raw?.snapshots) || raw.snapshots.length > 1500) return null;
   const read = row => {
     if (!/^[0-9a-f]{32}$/.test(row?.id ?? "") || !Array.isArray(row.holdings) || row.holdings.length > 400) return null;
     const valid = item=>item && Object.hasOwn(assetKinds,item.kind) && currencyValid(item.currency)
@@ -2208,7 +2208,7 @@ function recordNavHoldings(state, previous = state.navHistory, now = Date.now())
   const date = now <= navCutoff(today) ? today : navDate(now + navDayMs);
   const oldest = navDate(latestNavCutoff(now)-(navHistoryDays-1)*navDayMs);
   const anchor = schedule.findLast(row=>row.date<oldest);
-  let snapshots = schedule.filter(row=>row.date>=oldest || row===anchor);
+  let snapshots = schedule.filter(row=>row.date>=oldest || row===anchor || row.source==="reconciled");
   const applicable = snapshots.findLast(row=>row.date<=date);
   const sameHoldings = JSON.stringify(applicable?.holdings) === JSON.stringify(holdings);
   if (!sameHoldings || applicable?.source==="reconciled" || JSON.stringify(applicable?.accounts) !== JSON.stringify(accounts)) {
@@ -2223,7 +2223,7 @@ function recordNavHoldings(state, previous = state.navHistory, now = Date.now())
     if (remaining<0) break;
     keepFrom--;
   }
-  return {...state,navHistory:{reference,snapshots:snapshots.slice(keepFrom)}};
+  return {...state,navHistory:{reference,snapshots:snapshots.slice(Math.max(keepFrom,snapshots.length-1500))}};
 }
 
 function migrateNavHistory() {
@@ -4370,7 +4370,7 @@ function normalizeJournal(raw) {
   }
   const brokerHistory = raw.brokerHistory == null ? null : normalizeBrokerHistory(raw.brokerHistory);
   const rawLedger=readLedgerRows(raw.rawLedger), signedSnapshots=readSignedSnapshots(raw.signedSnapshots);
-  return {entries,...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
+  return {entries,...(raw.flowConvention==="depositStartWithdrawalEnd"?{flowConvention:raw.flowConvention}:{}),...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
 }
 
 function normalizeBrokerHistory(raw) {
@@ -4426,7 +4426,7 @@ function journalGrowth(book,base) {
   const netDeposits = flows.reduce((sum,value)=>sum+value,0);
   const snapshots = valuations.filter(row=>row.holdings);
   const unbalanced = snapshots.some((row,i)=>i>0 && reconcileJournalHoldings(book,snapshots[i-1],row).length>0);
-  const estimated = first.pending || last.pending || interval.some(row=>row.pending) || undated.length>0 || unbalanced;
+  const estimated = valuations.some(row=>row.note?.startsWith("重建估值")) || first.pending || last.pending || interval.some(row=>row.pending) || undated.length>0 || unbalanced;
   return {state:estimated?"estimated":"reconciled",from:first.date,to:last.date,base,
     opening:first.amount,closing:last.amount,netDeposits,growth:last.amount-first.amount-netDeposits};
 }
@@ -4438,7 +4438,7 @@ function journalDisplayState(book,base) {
     needValues:"请在覆盖区间内录入至少两个 "+base+" 的全组合期末净值。",
     missingFlow:"区间内有出入金缺少金额或折合 "+base+" 的金额，暂无法计算投资净增长。",
     missingDate:"有出入金尚未确定入账日，暂无法计算投资净增长。",
-    estimated:"仍有记录或股数差额待核对，显示暂估结果。",
+    estimated:"含重建估值或待核对记录，按已登记的外部出入金计算。",
     reconciled:"按已确认区间的期末净值和外部入出金计算。",
   };
   const pending = book.entries.filter(row=>row.pending).length;
@@ -4728,7 +4728,7 @@ function renderCashBridge(book) {
       const broker=orig?.date ?? e.note?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
       return esc((broker?broker+" · ":"")+e.account+" "+journalKinds[e.kind].label+" "+fmt(e.amount)+" "+e.currency);
     }).join("<br>");
-    return [[td(esc(r.date)),td(descriptions),td(fmt(prev)),td(plus(r.flow)),td(fmt(r.nav)),td(plus(delta)),td(plus(delta-r.flow),tone(delta-r.flow)),td(pctText((delta-r.flow)/prev*100))]];
+    return [[td(esc(r.date)),td(descriptions),td(fmt(prev)),td(plus(r.flow)),td(fmt(r.nav)),td(plus(delta)),td(plus(delta-r.flow),tone(delta-r.flow)),td(pctText((r.value/rows[i-1].value-1)*100))]];
   });
   by("flow-summary").textContent=base+"  ·  期初 "+fmt(rows[0].nav)+"  ＋  入金 "+fmt(incoming)+"  −  出金 "+fmt(outgoing)
     +"  ＋  投资损益（"+plus(pnl)+"）  ＝  期末 "+fmt(latest.nav);
@@ -5040,13 +5040,14 @@ const realRiskView = {plot:null, selected:null, result:null, settingsKey:null, a
 function reconciledRiskSeries(book, base) {
   const coverage = book.coverage;
   if (!coverage) return {state:"coverage"};
+  const depositStart=book.flowConvention==="depositStartWithdrawalEnd";
   const checkpoints = book.entries.filter(row => row.kind === "equity" && row.currency === base
-    && !row.pending && row.amount > 0 && row.date >= coverage.from && row.date <= coverage.to)
+    && !row.pending && (row.amount > 0 || (depositStart && row.amount===0 && row.date===coverage.from)) && row.date >= coverage.from && row.date <= coverage.to)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (checkpoints.length < 2) return {state:"checkpoints"};
   const from = checkpoints[0].date, to = checkpoints.at(-1).date;
   const dates = new Set(checkpoints.map(row => row.date));
-  const flows = new Map();
+  const flows = new Map(), deposits = new Map();
   const missing = new Set();
   for (const flow of book.entries) {
     const direction = journalKinds[flow.kind]?.external;
@@ -5057,6 +5058,7 @@ function reconciledRiskSeries(book, base) {
     if (flow.pending || !fnum(converted)) return {state:"flow", date:flow.date};
     if (!dates.has(flow.date)) missing.add(flow.date);
     flows.set(flow.date, (flows.get(flow.date) ?? 0) + direction * converted);
+    if (depositStart && direction>0) deposits.set(flow.date,(deposits.get(flow.date)??0)+converted);
   }
   if (missing.size) return {state:"sameDay", dates:[...missing].sort()};
   const rows = [{date:from, nav:checkpoints[0].amount, value:100, flow:0, drawdown:0}];
@@ -5064,7 +5066,9 @@ function reconciledRiskSeries(book, base) {
   for (const {date, amount:nav} of checkpoints.slice(1)) {
     const previous = rows.at(-1);
     const flow = flows.get(date) ?? 0;
-    const change = (nav - flow) / previous.nav;
+    const incoming = deposits.get(date) ?? 0;
+    const capital = previous.nav + incoming;
+    const change = capital > 0 ? (nav - flow + incoming) / capital : NaN;
     if (!(change > 0) || !fnum(change)) return {state:"valuation", date};
     const value = previous.value * change;
     if (!fnum(value) || !(value > 0)) return {state:"valuation", date};
@@ -5081,7 +5085,7 @@ function reconciledRiskSeries(book, base) {
   const rebuilt=checkpoints.some(row=>row.note?.startsWith("重建估值"));
   const match=checkpoints.at(-1).note?.match(/(?:^|[|] )exposure([A-Z]{3})=(\d+(?:\.\d+)?)$/);
   const exposureHint=match && match[1]===base && Number(match[2])<=latest.nav ? Number(match[2]) : null;
-  return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,rebuilt,exposureHint,
+  return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,rebuilt,exposureHint,
     equivalentPeak:latest.nav / (1 + latest.drawdown)};
 }
 
@@ -5164,7 +5168,7 @@ function realRiskMessage(series) {
     sameDay:"还缺外部出入金入账当日的已核对期末净值（" + series.dates?.slice(0,6).join("、") + "）。",
     valuation:"请核对 " + series.date + " 的净值和出入金，扣除净流量后的净值必须大于零。",
   };
-  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + (series.rebuilt ? " 个估值点 · 含重建估算，日末出入金" : " 个净值点 · 日末出入金")
+  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + (series.rebuilt ? " 个估值点 · 含重建估算" : " 个净值点") + (series.depositStart ? " · 期初入金、期末出金" : " · 日末出入金")
     : messages[series.state];
 }
 

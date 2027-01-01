@@ -416,7 +416,7 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
       sectorExposureAfter:describeSectors(afterSectors),
       stress:(stress??[]).map(row=>({...row,drawdown:stressScenarioDrawdowns(row,before,simulationAnalysis.comparisonAfter ?? after,realSeries)})),
       jointStress:jointStressDataset(realSeries),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
-    methods:{nav:"points 是含出入金的账户市值，账本区间取账本，区间外取新加坡 06:00 估值。investment 按日末净出入金调整单位净值，回撤沿用账本起点以来的高点。出金按正数列示，净入金等于入金减出金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
+    methods:{nav:"points 是含出入金的账户市值，账本区间取账本，区间外取新加坡 06:00 估值。investment 按流水约定剔除外部出入金，回撤沿用账本起点以来的高点。出金按正数列示，净入金等于入金减出金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
       benchmarks:"采用相同日期和计价币种，混合基准每期再平衡。",simulation:"参考当前市值权重，每期恢复目标权重，前后使用共同连续样本。",
       riskFree:"同币种年化常数按实际日数折算。USD 可采用区间截止前最近的美国 3 个月期国债收益率，手动设置优先。",risk:performanceRiskDefinitions},
   });

@@ -63,7 +63,7 @@ function validNavDate(date) {
 }
 
 function normalizeNavHistory(raw) {
-  if (!Array.isArray(raw?.snapshots) || raw.snapshots.length > navHistoryDays+3) return null;
+  if (!Array.isArray(raw?.snapshots) || raw.snapshots.length > 1500) return null;
   const read = row => {
     if (!/^[0-9a-f]{32}$/.test(row?.id ?? "") || !Array.isArray(row.holdings) || row.holdings.length > 400) return null;
     const valid = item=>item && Object.hasOwn(assetKinds,item.kind) && currencyValid(item.currency)
@@ -97,7 +97,7 @@ function recordNavHoldings(state, previous = state.navHistory, now = Date.now())
   const date = now <= navCutoff(today) ? today : navDate(now + navDayMs);
   const oldest = navDate(latestNavCutoff(now)-(navHistoryDays-1)*navDayMs);
   const anchor = schedule.findLast(row=>row.date<oldest);
-  let snapshots = schedule.filter(row=>row.date>=oldest || row===anchor);
+  let snapshots = schedule.filter(row=>row.date>=oldest || row===anchor || row.source==="reconciled");
   const applicable = snapshots.findLast(row=>row.date<=date);
   const sameHoldings = JSON.stringify(applicable?.holdings) === JSON.stringify(holdings);
   if (!sameHoldings || applicable?.source==="reconciled" || JSON.stringify(applicable?.accounts) !== JSON.stringify(accounts)) {
@@ -112,7 +112,7 @@ function recordNavHoldings(state, previous = state.navHistory, now = Date.now())
     if (remaining<0) break;
     keepFrom--;
   }
-  return {...state,navHistory:{reference,snapshots:snapshots.slice(keepFrom)}};
+  return {...state,navHistory:{reference,snapshots:snapshots.slice(Math.max(keepFrom,snapshots.length-1500))}};
 }
 
 function migrateNavHistory() {
@@ -729,7 +729,7 @@ function renderNavHistory(base, isDemo) {
   by("nav-history-data").hidden=!last;
   const mode=dd?"line":navView.mode;
   const guidance={
-    return:"区间起点为 0%。逐期剔除日末净入金，再把各期收益率复合计算。资金投入的时间和金额会影响净损益。",
+    return:"区间起点为 0%。逐期剔除外部资金（"+(series.depositStart?"期初入金、期末出金":"期末出入金")+"），再把各期收益率复合计算。资金投入的时间和金额会影响净损益。",
     pnl:"累计净损益 ＝ 当前市值 − 区间期初市值 − 累计净入金。包括持仓浮盈浮亏，账户之间互转不计入出入金。",
     dd:(cash?"金额回撤为累计净损益减去此前最高累计净损益，已扣除外部净入金。"
       :"百分比回撤衡量剔除出入金后，组合从历史高点下跌的比例。")
@@ -758,9 +758,9 @@ function renderNavHistory(base, isDemo) {
     }));
   } else {
     table("nav-history-table",["估值日","账户市值 · "+base,"净入金","本期净损益","累计净损益","本期收益率","累计收益率","回撤率","收益率修复比例","回撤金额 · "+base,"金额修复比例","估值依据"],
-      investment.rows.slice().reverse().map(r=>[td(esc(r.date)),td(fmt(r.nav)),td(r.priorNav?plus(r.flow):"期初"),
+      investment.rows.slice().reverse().map(r=>[td(esc(r.date)),td(fmt(r.nav)),td(fnum(r.priorNav)?plus(r.flow):"期初"),
         td(navNumber("pnl",r.pnl),tone(r.pnl)),td(navNumber("pnl",r.cumulativePnl),tone(r.cumulativePnl)),
-        td(r.priorNav?navNumber("return",100*r.periodReturn):"—",tone(r.periodReturn)),
+        td(fnum(r.priorNav)?navNumber("return",100*r.periodReturn):"—",tone(r.periodReturn)),
         td(navNumber("return",100*r.cumulativeReturn),tone(r.cumulativeReturn)),
         td(navNumber("dd",100*r.drawdown),tone(r.drawdown)),td(esc(navRecoveryText(r.recoveryRatio))),
         td(navNumber("pnl",r.pnlDrawdown),tone(r.pnlDrawdown)),td(esc(navRecoveryText(r.pnlRecoveryRatio))),td(navSource(r))]));

@@ -7,13 +7,14 @@ const realRiskView = {plot:null, selected:null, result:null, settingsKey:null, a
 function reconciledRiskSeries(book, base) {
   const coverage = book.coverage;
   if (!coverage) return {state:"coverage"};
+  const depositStart=book.flowConvention==="depositStartWithdrawalEnd";
   const checkpoints = book.entries.filter(row => row.kind === "equity" && row.currency === base
-    && !row.pending && row.amount > 0 && row.date >= coverage.from && row.date <= coverage.to)
+    && !row.pending && (row.amount > 0 || (depositStart && row.amount===0 && row.date===coverage.from)) && row.date >= coverage.from && row.date <= coverage.to)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (checkpoints.length < 2) return {state:"checkpoints"};
   const from = checkpoints[0].date, to = checkpoints.at(-1).date;
   const dates = new Set(checkpoints.map(row => row.date));
-  const flows = new Map();
+  const flows = new Map(), deposits = new Map();
   const missing = new Set();
   for (const flow of book.entries) {
     const direction = journalKinds[flow.kind]?.external;
@@ -24,6 +25,7 @@ function reconciledRiskSeries(book, base) {
     if (flow.pending || !fnum(converted)) return {state:"flow", date:flow.date};
     if (!dates.has(flow.date)) missing.add(flow.date);
     flows.set(flow.date, (flows.get(flow.date) ?? 0) + direction * converted);
+    if (depositStart && direction>0) deposits.set(flow.date,(deposits.get(flow.date)??0)+converted);
   }
   if (missing.size) return {state:"sameDay", dates:[...missing].sort()};
   const rows = [{date:from, nav:checkpoints[0].amount, value:100, flow:0, drawdown:0}];
@@ -31,7 +33,9 @@ function reconciledRiskSeries(book, base) {
   for (const {date, amount:nav} of checkpoints.slice(1)) {
     const previous = rows.at(-1);
     const flow = flows.get(date) ?? 0;
-    const change = (nav - flow) / previous.nav;
+    const incoming = deposits.get(date) ?? 0;
+    const capital = previous.nav + incoming;
+    const change = capital > 0 ? (nav - flow + incoming) / capital : NaN;
     if (!(change > 0) || !fnum(change)) return {state:"valuation", date};
     const value = previous.value * change;
     if (!fnum(value) || !(value > 0)) return {state:"valuation", date};
@@ -45,7 +49,7 @@ function reconciledRiskSeries(book, base) {
     rows.push(point);
   }
   const latest = rows.at(-1);
-  return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,
+  return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,
     equivalentPeak:latest.nav / (1 + latest.drawdown)};
 }
 
