@@ -77,6 +77,9 @@ function failuresLabel() {
 const focusDailyHistory = new Map();
 const focusHistoryRequests = new Map();
 const focusQuoteRequests = new Map();
+const focusExtendedRequests = new Map();
+const focusExtended = new Map();
+const extendedLabels = {pre:"盘前",post:"盘后",overnight:"夜盘 · Blue Ocean ATS"};
 const historical = key => {
   const saved = state.data?.series?.[key] || {rows: []};
   const recent = focusDailyHistory.get(key);
@@ -167,7 +170,7 @@ function marketChange(key) {
 
 function previousClose(key, quote) {
   if (finite(quote.previous) && quote.previous > 0) return quote.previous;
-  return last(historical(key).rows.filter(row => row[0] < quote.date))?.[1];
+  return historical(key).rows.findLast(row=>row[0]<quote.date || (row[0]===quote.date && ["post","overnight"].includes(quote.session)))?.[1];
 }
 
 function easternTimestamp(time, compact = false) {
@@ -209,8 +212,15 @@ function refreshAges() {
 }
 
 function regularQuoteLabel(quote) {
+  if (Object.hasOwn(extendedLabels,quote.session)) return extendedLabels[quote.session];
   if (!finite(quote.sessionEnd)) return "常规时段报价";
   return quote.time >= quote.sessionEnd - 60000 ? "正式收盘" : "常规盘中";
+}
+
+function latestFocusQuote(symbol,regular=liveQuote(symbol)) {
+  const extended = focusExtended.get(symbol);
+  return extended && extended.time>(regular?.time ?? 0)
+    && extended.date>=(last(historical(symbol).rows)?.[0] ?? "") ? extended : regular;
 }
 
 function quoteTime(quote) {
@@ -234,15 +244,16 @@ function renderQuote() {
   const data = historical(symbol);
   const {rows} = data;
   const point = last(rows);
-  const quote = liveQuote(symbol);
+  const regular = liveQuote(symbol);
+  const quote = latestFocusQuote(symbol,regular);
   const latest = quote?.price ?? point?.[1];
   const before = quote ? previousClose(symbol, quote) : previous(rows);
-  const correspondingClose = !quote || quote.date===point?.[0] ? point : null;
+  const correspondingClose = !regular || regular.date===point?.[0] ? point : null;
   const index = isEquityIndex(symbol);
   byId("spym-price").innerHTML = !finite(latest) ? "—" : index
     ? decimal(latest)+'<span class="quote-unit">点</span>'
     : '<span class="currency">$</span>'+decimal(latest);
-  const daily = marketChange(symbol);
+  const daily = pct(latest,before);
   const delta = latest - before;
   highlight("spym-move", finite(daily) ? percentage(daily) + (finite(delta) ? "（" + signed(delta,2,index ? " 点" : "") + "）" : "") : "—", daily);
   const stage = quote ? regularQuoteLabel(quote) : "";
@@ -250,12 +261,12 @@ function renderQuote() {
     : point ? point[0] + " 美东正式收盘" : "暂无报价");
   setAge(byId("spym-age"), quote?.date ?? point?.[0], quote?.time);
   htmlText("spym-prev", decimal(before));
-  htmlText("spym-open",decimal(correspondingClose?.[2] ?? quote?.open));
-  const high = correspondingClose?.[3] ?? quote?.high;
-  const low = correspondingClose?.[4] ?? quote?.low;
+  htmlText("spym-open",decimal(correspondingClose?.[2] ?? regular?.open));
+  const high = correspondingClose?.[3] ?? regular?.high;
+  const low = correspondingClose?.[4] ?? regular?.low;
   htmlText("spym-span", finite(low) && finite(high) ? decimal(low) + " / " + decimal(high) : "—");
-  const month = monthRows(withDailyQuote(rows, quote));
-  const monthly = month.length > 1 ? pct(latest, month[0][1]) : NaN;
+  const month = monthRows(withDailyQuote(rows, regular));
+  const monthly = month.length > 1 ? pct(regular?.price ?? point?.[1], month[0][1]) : NaN;
   highlight("spym-month", percentage(monthly), monthly);
   updateLink("spym-link", symbol);
 }
@@ -417,6 +428,29 @@ function fetchFocusQuote(symbol) {
   return request;
 }
 
+function fetchFocusExtended(symbol) {
+  if (!Object.hasOwn(focusSymbols,symbol) || isEquityIndex(symbol)) return Promise.resolve();
+  if (focusExtendedRequests.has(symbol)) return focusExtendedRequests.get(symbol);
+  const query = new URLSearchParams({scope:"extended",symbol});
+  const request = fetch(api+"/api/market?"+query,{cache:"no-store",signal:AbortSignal.timeout(20000)})
+    .then(async response=>{
+      if (!response.ok) return;
+      const {symbol:key,quote} = await response.json();
+      const saved = focusExtended.get(symbol);
+      if (key!==symbol || !(quote?.price>0) || !finite(quote.price) || !finite(quote.time)
+        || quote.time>Date.now()+60000 || quote.date!==eastDay.format(quote.time)
+        || !Object.hasOwn(extendedLabels,quote.session) || !["yahoo","yahoo-boats"].includes(quote.source)
+        || quote.time<(saved?.time ?? 0)) return;
+      if (quote.time===saved?.time && quote.price===saved.price && quote.previous===saved.previous
+        && quote.referenceDate===saved.referenceDate && quote.session===saved.session) return;
+      focusExtended.set(symbol,quote);
+      if (symbol===state.symbol) {renderQuote();renderChart();}
+      document.dispatchEvent(new CustomEvent("framework-extended",{detail:symbol}));
+    }).catch(()=>{}).finally(()=>focusExtendedRequests.delete(symbol));
+  focusExtendedRequests.set(symbol,request);
+  return request;
+}
+
 function fetchFocusHistory(symbol,force) {
   const date = eastDay.format(Date.now());
   const previous = focusHistoryRequests.get(symbol);
@@ -453,9 +487,10 @@ async function refreshFocusSymbol(symbol, force=false) {
       repaint();
     });
   const trend = fetchTrendHistory(symbol,force).then(repaint);
+  const extended = fetchFocusExtended(symbol);
   const five = state.range==="5" ? refreshFiveDayChart(symbol) : null;
   if (symbol===state.symbol) renderChart();
-  await Promise.all([quote,trend,five]);
+  await Promise.all([quote,trend,five,extended]);
 }
 
 function dateLabel(row) {
@@ -485,7 +520,7 @@ function showFocusPoint() {
 function renderChart() {
   const {symbol} = state;
   const quote = liveQuote(symbol);
-  const trend = trendReading(trendHistory.get(symbol), quote);
+  const trend = trendReading(trendHistory.get(symbol),quote,latestFocusQuote(symbol,quote));
   const adjusted = trend.rows.length > 0;
   const rows = adjusted ? trend.rows : withDailyQuote(historical(symbol).rows, quote);
   const intraday = state.range === "day";
@@ -506,13 +541,12 @@ function renderChart() {
   const price = value => focusLevel(symbol,value);
   renderTrendValues(byId("spym-trend-values"), trend, mainTrendWindows, price);
   if (byId("history").open) renderTrendValues(byId("history-trend-values"), trend, trendWindows, price);
-  const trendDate = !trend.closedOn ? "等待复权日线" : trend.time
-    ? easternTimestamp(trend.time,true)+" 报价 · 均线截至 "+trend.closedOn
-    : "均线截至 "+trend.closedOn+" 美东收盘";
+  const trendDate = !trend.closedOn ? "等待复权日线" : (trend.live ? easternTimestamp(trend.live.time,true)+" · "+regularQuoteLabel(trend.live)+" · " : "")
+    +"均线截至 "+trend.closedOn+" 美东收盘";
   htmlText("spym-trend-state","趋势 · " + trendState(trend));
   htmlText("spym-trend-date", trendDate);
-  htmlText("history-trend-note", trendDate + "。按完整交易日计算 SMA。乖离率为同口径价格 ÷ 均线 − 1。");
-  htmlText("chart-unit", intraday ? "美东时间 · " + (finite(base) ? "颜色对比前收，虚线为前收" : "颜色对比前一观测值")
+  htmlText("history-trend-note",trendDate+"。前收和最新报价分别除以同一均线后减一。");
+  htmlText("chart-unit", intraday ? "美东时间 · 常规交易 · " + (finite(base) ? "颜色对比前收，虚线为前收" : "颜色对比前一观测值")
     : sessions ? "美东时间 · 最近 5 个交易日 · 5 分钟"
     : adjusted ? (index ? "指数点位 · 日线 SMA" : "USD · 分红和拆股复权 · 日线 SMA")
     : (index ? "指数点位 · 日线快照" : "USD · 未复权日线快照") + (active.length ? " · " + active[0][0] + " – " + active.at(-1)[0] : ""));
@@ -544,7 +578,7 @@ function renderTable(rows) {
 }
 
 const sparkData = new Map();
-const sparkViewBox = {width:260,height:57,left:4,right:211,top:6,bottom:51};
+const sparkViewBox = {width:260,height:57,left:4,right:202,top:6,bottom:51};
 const sparkDotPosition = ([x,y]) => "left:"+x/sparkViewBox.width*100+"%;top:"+y/sparkViewBox.height*100+"%";
 
 const sparkReferences = {
@@ -554,6 +588,28 @@ const sparkReferences = {
   "credit-spark":[[3.5,"350 bp · 利差偏宽参考"],[4,"400 bp · 利差走阔参考"],[5,"500 bp · 信用承压参考"]],
 };
 
+// Keep the mini charts comparable across dates. Only the two unbounded
+// indicators need wider scales, and only when a reading is outside the usual range.
+function sparkScale(id,values,top,bottom) {
+  const {height} = sparkViewBox;
+  const factor = id==="credit-spark" ? 100 : 1;
+  let ticks = [0,25,50,75,100];
+  if (id==="vix-spark" || id==="credit-spark") {
+    const credit = id==="credit-spark";
+    const min = Math.min(credit ? 300 : 0, Math.min(...values)*factor);
+    const max = Math.max(credit ? 500 : 40, Math.max(...values)*factor);
+    let step = credit ? 50 : 10;
+    // Expand in round units. Limit grid density on narrow cards.
+    while (Math.ceil(max/step)-Math.floor(min/step)>6) step*=2;
+    const start = Math.floor(min/step);
+    ticks = Array.from({length:Math.max(5,Math.ceil(max/step)-start+1)},(_,i)=>(start+i)*step);
+  }
+  const low = ticks[0]/factor, high = ticks.at(-1)/factor;
+  const y = value => bottom-(value-low)*(bottom-top)/(high-low);
+  const minHeight = Math.max(4.25, .82*(ticks.length-1)*height/(bottom-top));
+  return {ticks,factor,y,minHeight};
+}
+
 function spark(id, rows, caption, format, color) {
   const target = byId(id);
   const points = rows.filter(row => finite(row[1])).slice(-20);
@@ -562,35 +618,25 @@ function spark(id, rows, caption, format, color) {
     row[0] === existing.points[i][0] && row[1] === existing.points[i][1] && row[5] === existing.points[i][5])) return;
   sparkData.set(target,{points,format});
   if (points.length<2) {
+    target.title = "";
     target.innerHTML = '<span class="spark-empty">历史点位不足</span>';
     return;
   }
   const {width,height,left,right,top,bottom} = sparkViewBox;
   const values = points.map(row=>row[1]);
-  const {low,high,y} = priceScale(values,top,bottom);
+  const {ticks,factor,y,minHeight} = sparkScale(id,values,top,bottom);
   const coords = values.map((value,i)=>[left+i*(right-left)/(values.length-1),y(value)]);
   const profile = coords.map(c=>c.map(x=>x.toFixed(2)).join(",")).join(" ");
-  const factor = id==="credit-spark" ? 100 : 1;
-  const span = (high-low)*factor;
-  const digits = span<.5 ? 2 : span<4 ? 1 : 0;
-  const scaleLabel = value => decimal(value*factor,digits)+(id==="breadth-spark" ? "%" : "");
-  const references = (sparkReferences[id] ?? []).filter(([value])=>value>=low && value<=high);
-  const chosen = [];
-  const axis = [...references.map(([value])=>[value,true]), ...[high,(high+low)/2,low].map(value=>[value,false])]
-    .flatMap(([value,reference])=>{
-      const pos = y(value);
-      if (chosen.some(other=>Math.abs(pos-other)<12)) return [];
-      chosen.push(pos);
-      return ['<span class="spark-axis-label'+(reference ? ' spark-axis-reference' : '')+'" style="left:'+((right+5)/width*100)+'%;top:'+pos/height*100+'%">'
-        +scaleLabel(value)+'</span>'];
-    }).join("");
-  const horizontal = (value,reference) => '<path d="M'+left+','+y(value).toFixed(2)+'H'+right+'" stroke="var(--'
-    +(reference ? 'chart-guide)" stroke-dasharray="4 3"' : 'line)"')+' fill="none" vector-effect="non-scaling-stroke"/>';
-  const ticks = [high,(high+low)/2,low].map(value=>horizontal(value,false)).join("");
-  const lines = references.map(([value])=>horizontal(value,true)).join("");
+  const references = sparkReferences[id] ?? [];
+  const spacing = ';min-height:'+minHeight.toFixed(2)+'rem';
+  const levels = ticks.map(tick=>({pos:y(tick/factor),label:String(tick)+(id==="breadth-spark" ? "%" : "")}));
+  const axis = levels.map(({pos,label})=>'<span class="spark-axis-label spark-axis-reference" style="left:'
+    +((right+5)/width*100)+'%;top:'+pos/height*100+'%">'+label+'</span>').join("");
+  const lines = levels.map(({pos})=>'<path d="M'+left+','+pos.toFixed(2)+'H'+right
+    +'" stroke="var(--line)" fill="none" vector-effect="non-scaling-stroke"/>').join("");
   const legend = references.length ? '<span class="spark-references">'+references.map(([,label])=>'<span>'+label+'</span>').join("")+'</span>' : "";
-  target.innerHTML = '<span class="spark-graph" style="--spark-color:'+color+'" aria-hidden="true"><svg viewBox="0 0 '+width+' '+height
-    +'" preserveAspectRatio="none">'+ticks+lines+'<polyline points="'+profile+'" stroke="'+color
+  target.innerHTML = '<span class="spark-graph" style="--spark-color:'+color+spacing+'" aria-hidden="true"><svg viewBox="0 0 '+width+' '+height
+    +'" preserveAspectRatio="none">'+lines+'<polyline points="'+profile+'" stroke="'+color
     +'" stroke-width="1.8" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/><line data-spark-guide y1="'+top
     +'" y2="'+bottom+'" stroke="var(--chart-guide)" vector-effect="non-scaling-stroke" stroke-dasharray="3 2" visibility="hidden"/></svg>'
     +axis+'<span class="spark-dot" data-spark-dot style="'+sparkDotPosition(last(coords))+'"></span></span>'
@@ -969,6 +1015,9 @@ document.addEventListener("visibilitychange", () => {
 if (!filePage) loadDaily();
 if (canFetchMarket) {
   refresh();
+  setInterval(()=>{
+    if (!document.hidden) fetchFocusExtended(state.symbol);
+  },25000);
   setInterval(() => {
     if (!document.hidden) refresh();
   }, 60000);
