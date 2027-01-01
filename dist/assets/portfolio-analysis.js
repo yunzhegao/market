@@ -347,7 +347,7 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
   const afterSectors = after ? sectorExposure(after,portfolio,demo) : null;
   const describeExposures = report=>report?.underlying.map(({funds,...row})=>({...row,funds:Object.fromEntries(funds)}));
   const describeSectors = snapshot=>snapshot?.entries.map(([key,[direct,through]])=>({sector:sectorNames[key],direct,through})) ?? [];
-  const journal = !demo ? readPrivateJournal() : emptyJournal();
+  const journal = !demo ? scopedJournal() : emptyJournal();
   const realSeries = reconciledRiskSeries(journal,base);
   const exportNav = range=>{
     const {requested,expected,points,investment} = navFlowWindow(journal,realSeries,base,range,now);
@@ -366,12 +366,12 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
         rolling:Object.fromEntries(rollingMetrics.map(key=>[key,performanceRolling(data.result.rows,data.bench,key)]))}}];
   })) : null;
   const span = navRangeDates("year",now);
-  const allNavDates = navDays(portfolio.navHistory,now,"year");
-  const relevantSymbols = new Set(full ? performanceSymbols(portfolio,span.from,span.to) : []);
+  const allNavDates = navDays(scopedPortfolio().navHistory,now,"year");
+  const relevantSymbols = new Set(full ? performanceSymbols(scopedPortfolio(),span.from,span.to) : []);
   const loading=performanceLoading||navBusy;
   const title=full ? (loading?"组合分析已有历史":"组合分析完整历史") : "组合分析";
   return emit(title,portfolio.name,{
-    schema:2,mode,base,account,demo,simulatedView:risk.scenario,loading,valuation:valuationMeta(),
+    schema:2,mode,base,account:scopeSelected.length===1?scopeSelected[0]:account,accounts:scopeSelected.length?scopeSelected:scopeNames,accountScope:scopeLabel(),drawdownSettings:{...drawPolicy},demo,simulatedView:risk.scenario,loading,valuation:valuationMeta(),
     units:{money:base,return:"小数（0.01 等于 1%）",concentration:"百分数（1 等于 1%）"},
     holdings:exportAttributedHoldings(before),
     cryptoExposure:before ? (() => {
@@ -398,9 +398,9 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
       drawdownBudget:{limit:analysisDrawdownLimit(),...drawdownBudget(risk.drawdown?.current,analysisDrawdownLimit())},
       rolling:Object.fromEntries(rollingMetrics.map(key=>[key,performanceRolling(risk.result.rows,risk.bench,key)]))},
     ...(full?{history:{windows:historical,loading:performanceLoading||navBusy,missingSymbols:[...relevantSymbols].filter(symbol=>!performancePrices.has(symbol)),
-      start:span.from,end:span.to,reference:portfolio.navHistory?.reference??null,snapshots:portfolio.navHistory?.snapshots??[],
+      start:span.from,end:span.to,reference:scopedPortfolio().navHistory?.reference??null,snapshots:scopedPortfolio().navHistory?.snapshots??[],
       dailyHoldings:allNavDates,
-      currentPositions:portfolio.positions,simulatedPositions:after ? exportAttributedHoldings(after) : null,
+      currentPositions:scopedPortfolio().positions,simulatedPositions:after ? exportAttributedHoldings(after) : null,
       effectiveEtfWeights:effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures),
       prices:Object.fromEntries([...performancePrices].filter(([symbol])=>relevantSymbols.has(symbol)).map(([symbol,quote])=>{
         const rows = [...quote.byDate].filter(([date])=>date>=span.from && date<=span.to).map(([date,reading])=>({date,...reading}));

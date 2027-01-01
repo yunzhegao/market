@@ -51,15 +51,17 @@ function normalizeJournalEntry(raw) {
   if (!type.sharesOnly && ((amount===null && !pending) || (amount!==null && amount<0)
     || (type.external && amount===0))) throw new Error("请填写有效金额。");
   if (reinvestAmount!==null && reinvestAmount<=0) throw new Error("再投资实际扣款需大于零。");
-  const convertedAmount = type.external ? numberFromInput(raw.convertedAmount) : null;
+  const convertedAmount = type.external || kind==="transfer" ? numberFromInput(raw.convertedAmount) : null;
   let conversion = null;
   if (convertedAmount!==null) {
     if (!currencyValid(raw.convertedCurrency) || convertedAmount<=0) throw new Error("请检查折合金额。");
     if (raw.convertedCurrency!==currency) conversion = {currency:raw.convertedCurrency,amount:convertedAmount};
   }
+  const toAccount = kind==="transfer" && raw.toAccount ? cleanText(raw.toAccount) : "";
+  if(toAccount && (toAccount===account || !(amount>0)))throw Error("请核对转入账户和转账金额。");
   const holdings = kind==="equity" && raw.holdings!=null ? normalizeJournalHoldings(raw.holdings) : null;
-  return {id,kind,date,positionDate,currency,account,symbol,quantity,amount,reinvestAmount,conversion,pending,note:cleanText(raw.note,240),
-    ...(holdings ? {holdings} : {})};
+  return {id,kind,date,positionDate,currency,account,symbol,quantity,amount,reinvestAmount,conversion,pending,...(toAccount?{toAccount}:{}),note:cleanText(raw.note,240),
+    ...(kind==="equity" && validAccountValues(raw.accountValues,amount)?{accountValues:raw.accountValues}:{}),...(holdings ? {holdings} : {})};
 }
 
 function normalizeJournal(raw) {
@@ -192,7 +194,7 @@ function renderPortfolioJournal() {
   if (!section) return;
   section.hidden = demo;
   if (demo) return;
-  const book = readPrivateJournal();
+  const book = scopedJournal();
   if (!by("journal-table") && !book.entries.length) section.hidden = true;
   const {stats,pending,message} = journalDisplayState(book,portfolio.base);
   const summary = by("journal-summary-status");
@@ -219,12 +221,12 @@ function renderPortfolioJournal() {
     .sort((a,b)=>(b.date??"").localeCompare(a.date??""));
   table("journal-table",["日期","记录","账户／标的","金额／股数","状态","操作"],rows.map(row=>[
     td(esc(row.date??"日期待核对")+(row.positionDate && row.positionDate!==row.date?'<small>再投资成交 '+esc(row.positionDate)+'</small>':"")),
-    td(esc(journalKinds[row.kind].label)+(row.holdings?'<small>含持仓快照</small>':"")+(row.note?'<small>'+esc(row.note)+'</small>':"")),
-    td(esc([row.account,row.symbol].filter(Boolean).join(" · ")||"全组合")),
+    td(esc(row.kind==="equity"&&scopeSuffix?"所选账户期末净值":journalKinds[row.kind].label)+(row.holdings?'<small>含持仓快照</small>':"")+(row.note?'<small>'+esc(row.note)+'</small>':"")),
+    td(esc([row.toAccount?row.account+" → "+row.toAccount:row.account,row.symbol].filter(Boolean).join(" · ")||scopeLabel())),
     td((fnum(row.amount) ? fmt(row.amount)+" "+esc(row.currency) : "—")+(fnum(row.quantity)?'<small>'+esc(row.quantity)+" 股</small>":"")
       +(fnum(row.reinvestAmount) ? '<small>再投资 '+fmt(row.reinvestAmount)+(fnum(row.amount)?" · 现金净变化 "+plus(row.amount-row.reinvestAmount):"")+'</small>' : "")),
     td(row.pending?"待核对":row.archived?"券商归档":"已核对"),
-    td(row.archived?"—":'<button type="button" class="text-button" data-journal-id="'+row.id+'">编辑</button>'),
+    td(row.archived || (scopeSuffix && (row.kind==="equity"||row.toAccount))?"—":'<button type="button" class="text-button" data-journal-id="'+row.id+'">编辑</button>'),
   ]),"暂无流水或净值记录");
   renderJournalReconciliation(book);
 }
@@ -280,6 +282,10 @@ function syncJournalFields() {
     field.required = required && visible;
   };
   visibility("journal-account",kind!=="equity",true);
+  visibility("journal-to-account",kind==="transfer");
+  by("journal-from-label").textContent=kind==="transfer"?"转出账户":"账户";
+  by("journal-splits").hidden=kind!=="equity" || scopeNames.length<2;
+  for(const el of by("journal-splits").querySelectorAll("input"))el.disabled=by("journal-splits").hidden;
   visibility("journal-symbol",Boolean(type.security),true);
   visibility("journal-quantity",Boolean(type.quantity),!pending);
   by("journal-date").required = !pending || kind==="equity";
@@ -288,13 +294,14 @@ function syncJournalFields() {
   visibility("journal-position-date",kind==="reinvest");
   visibility("journal-amount",!type.sharesOnly,!pending);
   visibility("journal-reinvest-amount",kind==="reinvest");
-  visibility("journal-converted-amount",Boolean(type.external) && by("journal-currency").value!==by("journal-converted-currency").value);
-  visibility("journal-converted-currency",Boolean(type.external));
+  visibility("journal-converted-amount",(!!type.external||kind==="transfer") && by("journal-currency").value!==by("journal-converted-currency").value);
+  visibility("journal-converted-currency",(!!type.external||kind==="transfer"));
   by("journal-amount-label").textContent = ["dividend","reinvest"].includes(kind) ? "税后分红金额"
     : ["buy","sell","tender"].includes(kind) ? "实际结算金额（含费用）" : "金额";
   by("journal-entry-help").textContent = kind==="reinvest" ? "即使券商分开列出分红和买入，也只记一笔。填写税后分红与新增股数，已知实际扣款时也可填写，以核对剩余现金。"
     : kind==="dividend" ? "记录实际留在账户里的税后现金分红。同一笔分红有自动买入时，选择「券商自动再投资」。"
     : kind==="equity" ? "填写截至所选日期的全组合净值。只有当前持仓确属该日期时，才勾选一并保存。"
+    : kind==="transfer" ? "跨账户转账只记一笔。选中两端时抵消，只选一端时按该账户的流入或流出处理。同一账户内部划转可留空转入账户。"
     : kind==="tender" ? "用于你实际交回股票并收到款项的情况。公司在市场上回购、你的股数和现金未变时，无需录入。"
     : type.external ? "只登记组合与外部之间的资金进出。组合内账户互转请选择「组合内转账」。"
     : "日期、金额或股数暂不清楚时，可先留空并勾选「待核对」。";
@@ -302,8 +309,12 @@ function syncJournalFields() {
 
 function openJournalEntry(row=null,{checkpoint=false}={}) {
   editingJournalEntry = row?.id ?? null;
+  by("journal-to-account").innerHTML='<option value="">同一账户内部</option>'+options(Object.fromEntries(scopeNames.map(n=>[n,n])),row?.toAccount??"");
+  by("journal-to-account").value=row?.toAccount??"";
+  by("journal-splits").innerHTML='<strong>分账户期末市值</strong><small>与总金额同币种，空仓无余额填 0。各项合计须等于总金额。</small>'+
+    scopeNames.map((name,i)=>'<label>'+esc(name)+'<input type="number" step="any" data-split="'+i+'" value="'+(Object.hasOwn(row?.accountValues??{},name)?row.accountValues[name]:"")+'"></label>').join("");
   const fields = {kind:row?.kind??(checkpoint?"equity":"buy"),date:row ? row.date??"" : checkpoint ? journalToday() : "",
-    "position-date":row?.positionDate??"",account:row?.account??portfolio.positions[0]?.account??"",
+    "position-date":row?.positionDate??"",account:row?.account??scopedPortfolio().positions[0]?.account??"",
     symbol:row?.symbol??"",currency:row?.currency??portfolio.base,quantity:row?.quantity??"",amount:row?.amount??"","reinvest-amount":row?.reinvestAmount??"",
     "converted-currency":row?.conversion?.currency??portfolio.base,"converted-amount":row?.conversion?.amount??"",note:row?.note??""};
   for (const [key,value] of Object.entries(fields)) by("journal-"+key).value = value;
@@ -333,11 +344,21 @@ function initPortfolioJournal() {
     event.preventDefault();
     try {
       const values = Object.fromEntries(new FormData(event.target));
+      if(values.kind==="equity" && scopeNames.length>1){
+        const fields=[...by("journal-splits").querySelectorAll("input")];
+        if(fields.some(el=>el.value!=="")||!by("journal-pending").checked){
+          values.accountValues=Object.fromEntries(fields.map(el=>[scopeNames[+el.dataset.split],el.valueAsNumber]));
+          if(!validAccountValues(values.accountValues,numberFromInput(values.amount)))throw Error("请完整填写各账户市值，并核对合计与总金额是否一致。");
+        }
+      }else if(values.kind==="equity" && scopeNames.length===1 && values.amount!==""){
+        values.accountValues={[scopeNames[0]]:numberFromInput(values.amount)};
+      }
       savePrivateJournal(book=>{
         const previous = book.entries.find(row=>row.id===editingJournalEntry);
         const holdings = values.kind==="equity" && by("journal-capture").checked ? previous?.holdings
           ?? navHoldings(portfolio.positions.filter(row=>row.kind!=="cash"),true) : null;
         const entry = normalizeJournalEntry({...values,holdings,id:editingJournalEntry??newJournalId(),pending:by("journal-pending").checked});
+        if(!entry.accountValues && previous?.accountValues && previous.date===entry.date && previous.amount===entry.amount && previous.currency===entry.currency && entry.kind==="equity")entry.accountValues=previous.accountValues;
         const entries = previous ? book.entries.map(row=>row.id===entry.id?entry:row) : [...book.entries,entry];
         return {...book,entries};
       });

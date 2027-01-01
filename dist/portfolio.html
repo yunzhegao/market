@@ -15,17 +15,17 @@
   <script defer src="./assets/crypto-exposure.js?v=dcbe34096553d3"></script>
   <script defer src="./assets/portfolio-model.js?v=1b145175ee8ef5"></script>
   <script defer src="./assets/workspace.js?v=8335c7a6e917fc"></script>
-  <script defer src="./assets/allocation.js?v=d60d74bcaadec5"></script>
+  <script defer src="./assets/allocation.js?v=1a75d1ccbbecf2"></script>
   <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
-  <script defer src="./assets/portfolio-nav.js?v=bf981ef145da59"></script>
+  <script defer src="./assets/portfolio-nav.js?v=5745d00e1efa32"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
-  <script defer src="./assets/portfolio-performance.js?v=6f93f597870b68"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=48258c88f9ddee"></script>
-  <script defer src="./assets/portfolio-journal.js?v=7d91646b5156a2"></script>
-  <script defer src="./assets/portfolio-targets.js?v=14573e48a90cc1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=bbb121bedf8b72"></script>
-  <script defer src="./assets/portfolio.js?v=1a976b5554f391"></script>
+  <script defer src="./assets/portfolio-performance.js?v=3db8629881bf89"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=8193dfae159118"></script>
+  <script defer src="./assets/portfolio-journal.js?v=f26ff36372efaf"></script>
+  <script defer src="./assets/portfolio-targets.js?v=ffc04f7451ba42"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=d188bed8cb3970"></script>
+  <script defer src="./assets/portfolio.js?v=4ea56bd33c08a1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
   <style>
 
@@ -59,6 +59,33 @@
 .method-tag{display:inline-block;font-size:.76rem;line-height:1.5;vertical-align:.13em;padding:.04rem .46rem;border-radius:.35rem;margin-right:.52rem;font-weight:650;white-space:nowrap}
 .method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
 .basis-caption{font-size:.84rem;line-height:1.6;margin:.2rem 0 .5rem;color:var(--muted);overflow-wrap:anywhere}
+</style>
+<style>
+.scope-tools,.scope-group,#scope-list,#policy-form .section-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.scope-tools,#policy-form .section-line{justify-content:space-between}
+.scope-tools{padding:10px 0 6px;font-size:14px}
+.scope-group{min-width:0}
+#scope-list{gap:5px}
+#scope-list button{border:1px solid var(--line);background:var(--page);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;border-radius:18px;padding:5px 12px;max-width:100%;overflow-wrap:anywhere}
+#scope-list button[aria-pressed=true]{color:white;background:var(--accent);border-color:var(--accent)}
+#scope-list button:hover{border-color:var(--accent)}
+#scope-count,#scope-note,#policy-form p{color:var(--muted);font-size:13px;line-height:1.6}
+#scope-note{padding:6px 0}
+#policy-editor{background:var(--page);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:0;width:min(520px,94vw);max-height:90vh;margin:auto}
+#policy-editor::backdrop{background:rgb(5 13 29 / .42)}
+#policy-form{padding:20px}
+#policy-form h2{margin:0;font-size:19px}
+#policy-form p{margin:12px 0}
+#policy-inputs label{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+#policy-inputs input{margin-left:auto;width:7em;font-size:16px;text-align:right;background:var(--page);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 7px}
+#policy-error{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:12px}
+#real-budget-limit[readonly]{cursor:pointer}
+.drawdown-thresholds{flex-wrap:wrap}
+@media(max-width:660px){.scope-tools{display:grid;grid-template-columns:1fr auto}.scope-group{display:contents}#scope-list{grid-column:1/-1;grid-row:2}#scope-policy{grid-column:2;grid-row:1}#scope-count{grid-row:3}#scope-count:empty{display:none}}
+#journal-splits{padding:10px 0;border-block:1px solid var(--line)}
+#journal-splits label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;overflow-wrap:anywhere}
+#journal-splits small{display:block;color:var(--muted)}
+#journal-splits input{width:9em;text-align:right}
 </style>
 </head>
 <body>
@@ -107,6 +134,25 @@
         <button type="button" class="solid-button pill-button" id="edit-portfolio">编辑持仓</button>
       </div>
     </div>
+    <div class="scope-tools">
+      <div class="scope-group" role="group" aria-label="账户范围，可多选">
+        <strong>账户范围</strong>
+        <div id="scope-list"></div>
+        <small id="scope-count"></small>
+      </div>
+      <button type="button" class="compact-button pill-button" id="scope-policy" aria-haspopup="dialog">回撤设置</button>
+    </div>
+    <div id="scope-note" role="status" hidden></div>
+    <dialog id="policy-editor" aria-labelledby="policy-title">
+      <form id="policy-form">
+        <div class="section-line"><h2 id="policy-title">回撤设置</h2><button type="button" id="policy-cancel" aria-label="关闭" class="compact-button">×</button></div>
+        <p>按所选账户合并后的收益率回撤判断。三个页面共用这组阈值，各自记住账户范围。</p>
+        <div id="policy-inputs"></div>
+        <p>从警戒到上限依次递增，均为正数。停买线控制模拟加仓额度，减仓区间仅作提醒。历史模拟另有参考上限。</p>
+        <div role="alert" id="policy-error"></div>
+        <div class="section-line"><button class="text-button" type="button" id="policy-reset">恢复默认值</button><button type="submit" class="solid-button pill-button">保存设置</button></div>
+      </form>
+    </dialog>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
     <p id="mark-status" role="status" hidden></p>
@@ -301,7 +347,7 @@
         <button type="button" class="solid-button" id="export-analysis-zip">完整历史 ZIP</button>
       </div>
       <div class="page-tools" style="border-top:1px solid var(--line);margin-top:.9rem;padding-top:.65rem">
-        <button type="button" class="compact-button" id="export-analysis-backup">组合备份 JSON</button>
+        <button type="button" class="compact-button" id="export-analysis-backup">全部账户备份 JSON</button>
         <span class="work-note">换设备或恢复持仓、私人流水时使用。分析报表不能还原流水。</span>
       </div>
       <p id="export-result" class="work-note" style="overflow-wrap:anywhere" role="status" aria-live="polite"></p>
@@ -314,8 +360,8 @@
         <label>类型<select id="journal-kind" name="kind"></select></label>
         <label><span id="journal-date-label">入账日期</span><input id="journal-date" name="date" type="date"></label>
         <label>再投资成交日期（不同时填写）<input id="journal-position-date" name="positionDate" type="date"></label>
-        <label>账户<input id="journal-account" name="account" maxlength="90"></label>
-        <label>证券代码<input id="journal-symbol" name="symbol" maxlength="19"></label>
+        <label><span id="journal-from-label">账户</span><input id="journal-account" name="account" maxlength="90"></label>
+        <label hidden>转入账户<select name="toAccount" id="journal-to-account"></select></label><label>证券代码<input id="journal-symbol" name="symbol" maxlength="19"></label>
         <label>币种<select id="journal-currency" name="currency"></select></label>
         <label>股数<input id="journal-quantity" name="quantity" type="number" step="any" min="0"></label>
         <label><span id="journal-amount-label">金额</span><input id="journal-amount" name="amount" type="number" step="any" min="0"></label>
@@ -323,7 +369,7 @@
         <label>折合币种<select id="journal-converted-currency" name="convertedCurrency"></select></label>
         <label>折合金额（可选）<input id="journal-converted-amount" name="convertedAmount" type="number" step="any" min="0"></label>
       </div>
-      <label class="quote-switch"><input id="journal-pending" type="checkbox" checked>待核对</label>
+      <div id="journal-splits" hidden></div><label class="quote-switch"><input id="journal-pending" type="checkbox" checked>待核对</label>
       <label class="quote-switch" id="journal-capture-wrap" hidden><input id="journal-capture" type="checkbox">一并保存该日期的持仓股数</label>
       <p class="work-note" id="journal-entry-help"></p>
       <label class="journal-note">备注（可选）<input id="journal-note" name="note" maxlength="240"></label>

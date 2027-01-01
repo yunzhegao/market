@@ -1,4 +1,212 @@
 "use strict";
+// Account selection is a read projection. The portfolio, journal edits and backups
+// always retain all accounts. Each page owns its selection, not its own risk limits.
+const policyKey="market-dd-policy-v1";
+const policyDefault={warning:10,stop:12,reduce:13,reduceUpper:14,limit:15};
+const policyFields=Object.keys(policyDefault);
+function validPolicy(p){
+  return policyFields.every((key,i)=>Number.isFinite(p?.[key]) && p[key]>(i?p[policyFields[i-1]]:0) && p[key]<100 && Math.abs(p[key]*100-Math.round(p[key]*100))<1e-8);
+}
+function policyRead(){
+  const p=localRead(policyKey,null);
+  return validPolicy(p)?p:{...policyDefault};
+}
+let drawPolicy=policyRead();
+function policyRates(){return Object.fromEntries(policyFields.map(k=>[k,drawPolicy[k]/100]));}
+function scopePageKey(){
+  return "market-account-view-v1:"+JSON.stringify([portfolio.name,portfolioSimulationPage?"simulation":simulationRequested?"simulation-preview":portfolioRiskPage?"risk":"portfolio"]);
+}
+let scopeSelected=[], scopeNames=[], scopeStorage="", scopeSuffix="", scopeView, scopeBook, scopeFailure="";
+const scopedPortfolio=()=>scopeView??portfolio;
+const scopedJournal=()=>scopeBook??readPrivateJournal();
+const scopeLabel=()=>scopeSelected.length?scopeSelected.join(" + "):"全部账户";
+const scopeHas=row=>!scopeSelected.length || scopeSelected.includes(row.account);
+function scopeId(){return scopeSelected.length?"::"+JSON.stringify(scopeSelected):"";}
+function validAccountValues(values,amount){
+  if(!values || typeof values!=="object" || Array.isArray(values) || !Number.isFinite(amount))return false;
+  const entries=Object.entries(values);
+  return entries.length>0 && entries.length<=400 && entries.every(([name,value])=>name.trim() && name.length<=90 && Number.isFinite(value)) &&
+    Math.abs(entries.reduce((n,[,v])=>n+v,0)-amount)<.005001;
+}
+function importAccountValues(file){
+  if(demo || !portfolio.journalId)throw Error("请先恢复含流水的组合备份。");
+  if(file.version!==1 || !currencyValid(file.currency) || !Array.isArray(file.rows) || !file.rows.length || file.rows.length>10000)throw Error("分账户估值格式有误。");
+  const map=new Map(file.rows.map(x=>[x?.id,x]));
+  if(map.size!==file.rows.length)throw Error("估值编号重复。");
+  const book=readPrivateJournal();
+  const entries=book.entries.map(e=>{
+    if(!map.has(e.id))return e;
+    const row=map.get(e.id);
+    if(e.kind!=="equity" || row.date!==e.date || e.currency!==file.currency || !validAccountValues(row.values,e.amount))
+      throw Error(e.date+" 的估值与原记录不符，未写入。");
+    if(e.accountValues && [...new Set([...Object.keys(e.accountValues),...Object.keys(row.values)])].some(k=>e.accountValues[k]!==row.values[k]))
+      throw Error(e.date+" 已有不同的分账户估值，未覆盖。");
+    map.delete(e.id);
+    return {...e,accountValues:row.values};
+  });
+  if(map.size)throw Error("有 "+map.size+" 条估值找不到对应原记录，请核对组合备份。未写入。");
+  if(!localWrite(portfolioJournalPrefix+portfolio.journalId,{...book,entries}))throw Error("浏览器空间不足，未保存。");
+  return "已核对 "+file.rows.length+" 个估值日，原流水和持仓未改动";
+}
+function scopedHistory(history){
+  if(!history)return null;
+  function project(s){
+    if(!s)return null;
+    const accounts=(s.accounts??[]).filter(scopeHas);
+    return {...s,id:s.id+scopeSuffix,accounts,holdings:navHoldings(accounts)};
+  }
+  return {reference:project(history.reference),snapshots:history.snapshots.map(project)};
+}
+function scopeReadBook(book){
+  if(!scopeSelected.length)return book;
+  const entries=[], closing=book.closingMark;
+  let closingMark, missing=0;
+  for(const e of book.entries){
+    if(e.kind!=="equity"){
+      if(e.kind==="transfer" && e.toAccount){
+        const sent=scopeHas(e), received=scopeSelected.includes(e.toAccount);
+        if(sent!==received)entries.push({...e,account:received?e.toAccount:e.account,kind:received?"deposit":"withdrawal",note:"内部划转 · "+e.account+" → "+e.toAccount});
+        else if(sent)entries.push(e);
+      }else if(scopeHas(e))entries.push(e);
+      continue;
+    }
+    const last=closing?.date===e.date && closing.base===e.currency && Math.abs(closing.nav-e.amount)<.005;
+    const positions=last?closing.positions.filter(scopeHas):[];
+    let amount;
+    if(validAccountValues(e.accountValues,e.amount)){
+      amount=scopeSelected.reduce((s,n)=>s+(Object.hasOwn(e.accountValues,n)?e.accountValues[n]:0),0);
+    }else if(last){
+      const value=x=>x.quantity*x.price*(closing.rates[closing.base]??(closing.base==="USD"?1:NaN))/(closing.rates[x.currency]??(x.currency==="USD"?1:NaN));
+      const total=closing.positions.reduce((a,r)=>a+value(r),0);
+      if(Math.abs(total-e.amount)<.011)amount=positions.reduce((a,r)=>a+value(r),0);
+    }
+    if(!Number.isFinite(amount)){
+      if(!e.pending && e.date>=book.coverage?.from && e.date<=book.coverage?.to)missing++;
+      continue;
+    }
+    amount=Math.round(amount*100)/100;
+    if(last)closingMark={...closing,positions,nav:amount};
+    const {accountValues,...point}=e;
+    entries.push({...point,amount,holdings:e.holdings?.filter(scopeHas),note:"重建估值 · "+scopeLabel()});
+  }
+  // A new account starts just before its first funding, not on the portfolio's opening day.
+  const points=entries.filter(r=>r.kind==="equity"&&!r.pending&&r.date>=book.coverage?.from&&r.date<=book.coverage?.to)
+    .sort((a,b)=>a.date.localeCompare(b.date));
+  const first=points.findIndex(p=>p.amount>0);
+  const from=first>0?points[first-1].date:book.coverage?.from;
+  let coverage=book.coverage?{...book.coverage,from}:null;
+  if(missing){
+    coverage=null;
+    scopeFailure="有 "+missing+" 条历史估值缺少账户明细。请用「导入」补充分账户估值，当前不计算该范围的历史收益和回撤。";
+  }
+  const history=book.brokerHistory;
+  const matchScope=name=>scopeSelected.includes(name) || (name==="嘉信"&&scopeSelected.includes("Schwab"));
+  return {entries:entries.filter(e=>e.kind!=="equity" || !from || e.date>=from),coverage,closingMark,
+    flowConvention:book.flowConvention,brokerHistory:history?{periods:history.periods.filter(r=>matchScope(r.scope)),
+      archivedEntries:history.archivedEntries.filter(scopeHas)}:null,
+    rawLedger:book.rawLedger?.filter(r=>scopeHas(r)||(scopeSelected.includes("IBKR")&&/^IBKR \d+$/.test(r.account))),
+    signedSnapshots:book.signedSnapshots?.map(s=>({...s,accounts:s.accounts.filter(scopeHas)}))};
+}
+function refreshScope(){
+  const book=demo?emptyJournal():readPrivateJournal();
+  const names=new Set(portfolio.positions.map(x=>x.account));
+  for(const row of book.entries){
+    if(row.account)names.add(row.account);
+    if(row.toAccount)names.add(row.toAccount);
+    for(const k of Object.keys(row.accountValues??{}))names.add(k);
+  }
+  for(const row of portfolio.navHistory?.snapshots??[])for(const a of row.accounts??[])names.add(a.account);
+  scopeNames=[...names].filter(Boolean).sort((a,b)=>a.localeCompare(b,"zh-CN"));
+  const key=scopePageKey(), bookChanged=scopeStorage!==key;
+  if(bookChanged){
+    const saved=simulationRequested?localRead("market-account-view-v1:"+JSON.stringify([portfolio.name,"simulation"]),[]):localRead(key,[]);
+    scopeSelected=Array.isArray(saved)?saved:[];
+    scopeStorage=key;
+  }
+  const desired=scopeNames.filter(n=>scopeSelected.includes(n));
+  scopeSelected=desired.length===scopeNames.length?[]:desired;
+  const suffix=scopeId(), changed=suffix!==scopeSuffix || bookChanged || scopeView?.journalId!==portfolio.journalId;
+  scopeFailure="";
+  scopeSuffix=suffix;
+  scopeView=!suffix?portfolio:{...portfolio,positions:portfolio.positions.filter(scopeHas),navHistory:scopedHistory(portfolio.navHistory)};
+  scopeBook=scopeReadBook(book);
+  if(changed){
+    simulationOrdersKey=allOrdersKey+suffix;
+    simulationExchangesKey=allExchangesKey+suffix;
+    orders=demo?[]:readPlanRows(simulationOrdersKey).filter(scopeHas);
+    exchanges=demo?[]:readPlanRows(simulationExchangesKey).filter(scopeHas);
+    realRiskView.selected=navView.selected=performanceView.selected=null;
+    realRiskView.result=realRiskView.window=realRiskView.settingsKey=null;
+    resetRollingSelections();
+    for(const id of ["funding-account","allocation-account"])if(by(id))by(id).selectedIndex=0;
+    if(by("target-form")){
+      const form=by("target-form");form.reset();
+      form.elements.unit.dispatchEvent(new Event("change"));
+      by("target-status").textContent="";
+      if(by("simulation-plan-status"))by("simulation-plan-status").textContent="";
+    }
+    drawOrders();
+    if(portfolioSimulationPage)drawExchanges();
+  }
+  const list=by("scope-list");
+  const markup=["全部账户",...scopeNames].map((n,i)=>'<button type="button" data-account-index="'+i+'" aria-pressed="'+(i?scopeSelected.includes(n):!suffix)+'">'+esc(n)+'</button>').join("");
+  if(list.dataset.markup!==markup){list.innerHTML=markup;list.dataset.markup=markup;}
+  by("scope-count").textContent=scopeNames.length>1?(suffix?"已选 "+scopeSelected.length+" / "+scopeNames.length:"可多选"):"";
+  const note=by("scope-note");
+  note.textContent=[scopeFailure,suffix&&!scopeView.positions.length?"所选账户当前无持仓或现金，仍可查看已有的历史记录。":"",portfolioSimulationPage&&suffix?"当前范围的模拟草稿单独保存。":""].filter(Boolean).join(" ");
+  note.hidden=!note.textContent;
+  if(by("edit-portfolio") && by("edit-portfolio").tagName==="BUTTON")by("edit-portfolio").textContent=suffix?"编辑全部持仓":"编辑持仓";
+  if(by("journal-checkpoint")){
+    by("journal-checkpoint").hidden=!!suffix;
+    by("journal-kind").querySelector('option[value="equity"]')?.toggleAttribute("disabled",!!suffix);
+  }
+  const field=by("real-budget-limit");
+  if(field)field.value=drawPolicy.limit;
+}
+function initScope(){
+  by("scope-list").addEventListener("click",e=>{
+    const b=e.target.closest("[data-account-index]");
+    if(!b)return;
+    const index=+b.dataset.accountIndex, name=scopeNames[index-1];
+    const selected=new Set(scopeSelected);
+    if(!index)selected.clear();
+    else if(selected.has(name))selected.delete(name);
+    else selected.add(name);
+    scopeSelected=scopeNames.filter(n=>selected.has(n));
+    if(scopeSelected.length===scopeNames.length)scopeSelected=[];
+    const ok=localWrite(scopePageKey(),scopeSelected);
+    draw();
+    by("scope-list").querySelector('[data-account-index="'+index+'"]')?.focus({preventScroll:true});
+    if(!ok)by("scope-count").textContent="仅本次有效";
+    refreshNavHistory(portfolio,livePortfolio,demo,true);
+    refreshPerformance();
+    if(!demo&&livePortfolio){loadRates();refreshPortfolioQuotes();}
+  });
+  const modal=by("policy-editor"), fields=by("policy-inputs");
+  fields.innerHTML=["警戒","停买","减仓起点","减仓终点","回撤上限"].map((label,i)=>'<label>'+label+'<input id="pol-'+policyFields[i]+'" type="number" min="0.01" max="99.99" step="0.01" required>%</label>').join("");
+  function fill(p){
+    by("policy-error").textContent="";
+    for(const k of policyFields)by("pol-"+k).value=p[k];
+  }
+  function open(){fill(drawPolicy);modal.showModal();}
+  by("scope-policy").onclick=open;
+  by("policy-cancel").onclick=()=>modal.close();
+  by("policy-reset").onclick=()=>fill(policyDefault);
+  by("real-budget-limit")?.addEventListener("click",open);
+  by("policy-form").onsubmit=e=>{
+    e.preventDefault();
+    const p=Object.fromEntries(policyFields.map(k=>[k,by("pol-"+k).valueAsNumber]));
+    if(!validPolicy(p)){by("policy-error").textContent="请按警戒、停买、减仓起点、减仓终点、上限的顺序逐项提高。";return;}
+    if(!localWrite(policyKey,p)){by("policy-error").textContent="浏览器无法保存，请检查可用空间。";return;}
+    drawPolicy=p;
+    modal.close();
+    draw();
+  };
+  window.addEventListener("storage",e=>{if(e.key===policyKey){drawPolicy=policyRead();draw();}});
+  refreshScope();
+}
+
+"use strict";
 
 // Display currency is a browser preference, independent of imports and trade currencies.
 const displayKey="market-display-currency";
@@ -47,8 +255,9 @@ const portfolioRiskPage = Boolean(by("risk-title"));
 const portfolioSimulationPage = Boolean(by("simulation-title"));
 const portfolioHoldingsPage = !portfolioRiskPage && !portfolioSimulationPage;
 const simulationRequested = portfolioRiskPage && new URLSearchParams(location.search).get("simulation")==="1";
-const simulationOrdersKey = "market-portfolio-simulation-v1";
-const simulationExchangesKey = "market-portfolio-exchanges-v1";
+const allOrdersKey = "market-portfolio-simulation-v1";
+const allExchangesKey = "market-portfolio-exchanges-v1";
+let simulationOrdersKey=allOrdersKey, simulationExchangesKey=allExchangesKey;
 function readPlanRows(key) {
   const saved = localRead(key,[]);
   return Array.isArray(saved) ? saved.filter(row => row && typeof row === "object") : [];
@@ -158,7 +367,7 @@ function timelyMark(t,now=Date.now()){
 }
 function requiredRates(){
   const set=new Set();
-  for (const p of portfolio.positions) if(p.quantity>0 && p.currency!==portfolio.base){
+  for (const p of scopedPortfolio().positions) if(p.quantity>0 && p.currency!==portfolio.base){
     set.add(p.currency);set.add(portfolio.base);
   }
   set.delete("USD");
@@ -174,10 +383,10 @@ function sameMarkedBook(m,latest){
   if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==latest.currency ||
     m.date!==portfolio.date || Math.abs(m.nav-latest.amount)>.005 || navCutoff(m.date)>Date.now())return false;
   const signature=rows=>JSON.stringify(rows.filter(x=>x.quantity>0).map(x=>JSON.stringify([x.account,x.kind,x.symbol,x.currency,x.quantity,x.price])).sort());
-  return signature(m.positions)===signature(portfolio.positions);
+  return signature(m.positions)===signature(scopedPortfolio().positions);
 }
 function prepareValuation(){
-  const book=demo?emptyJournal():readPrivateJournal();
+  const book=demo?emptyJournal():scopedJournal();
   const marks=book.entries.filter(r=>r.kind==="equity" && !r.pending && r.date===book.coverage?.to);
   const latest=marks.find(r=>r.currency===portfolio.base)??marks.find(r=>r.currency===book.closingMark?.base)??marks[0];
   const native=latest?.currency??portfolio.base;
@@ -190,7 +399,7 @@ function prepareValuation(){
   const usable=Object.fromEntries(Object.entries(autoRates).filter(([c,r])=>r?.now>0 &&
     (historical ? r.date===portfolio.date : timelyMark(fxDateTime(r),now))));
   const missing=required.filter(c=>!usable[c]);
-  const stocks=portfolio.positions.filter(x=>x.quantity>0&&x.kind!=="cash");
+  const stocks=scopedPortfolio().positions.filter(x=>x.quantity>0&&x.kind!=="cash");
   const outdated=stocks.filter(x=>{
     const q=portfolioQuotes[x.symbol];
     return !q || q.currency!==x.currency || !(q.price>0) || !timelyMark(q.time,now);
@@ -231,9 +440,9 @@ function extendValuations(checkpoints,base){
   const mark=valuationMode.mark;
   const last=checkpoints.at(-1);
   if(!mark || !last || base!==portfolio.base || mark.date<last.date)return;
-  const history=portfolio.navHistory;
+  const history=scopedPortfolio().navHistory;
   if(history && last.date<mark.date){
-    const cached=localRead(navPointsKey,{})[valuationMode.native];
+    const cached=localRead(navPointsKey+scopeSuffix,{})[valuationMode.native];
     const days=new Map();
     for(const p of Array.isArray(cached)?cached:[]){
       if(!p || !(p.date>last.date && p.date<mark.date) || !validNavDate(p.date) || !fnum(p.value) || p.value<=0)continue;
@@ -259,7 +468,7 @@ function portfolioQuote(row) {
 }
 
 function portfolioRowsNow() {
-  return portfolio.positions.map(row=>{
+  return scopedPortfolio().positions.map(row=>{
     const quote = portfolioQuote(row);
     return quote ? {...row,price:quote.price,previous:quote.previous > 0 ? quote.previous : null} : row;
   });
@@ -660,12 +869,13 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
 }
 
 function draw() {
+  refreshScope();
   prepareValuation();
   const rates = activeRates();
   const report = analyzePortfolio(portfolioRowsNow(),rates);
   valuationInfo(report);
-  by("portfolio-empty").hidden = Boolean(report.values.length);
-  by("portfolio-results").hidden = !report.values.length && (portfolioSimulationPage || demo || !portfolio.navHistory);
+  by("portfolio-empty").hidden = !!scopeSuffix || Boolean(report.values.length);
+  by("portfolio-results").hidden = !report.values.length && (portfolioSimulationPage || (portfolioRiskPage && !!scopeSuffix) || demo || !portfolio.navHistory);
   if (portfolioHoldingsPage) {
     by("portfolio-kpis").hidden = !report.values.length;
     by("portfolio-details").hidden = !report.values.length;
@@ -684,7 +894,7 @@ function draw() {
   const overrides = Object.keys(portfolio.rates).length;
   if (overrides) status.push(overrides+" 个币种使用手动汇率");
   by("portfolio-status").textContent = status.filter(Boolean).join(" · ");
-  if (by("public-portfolio")) by("public-portfolio").hidden = demo || !report.values.length || cryptoLocalBook(portfolio);
+  if (by("public-portfolio")) by("public-portfolio").hidden = !!scopeSuffix || demo || !report.values.length || cryptoLocalBook(portfolio);
   if (by("export-analysis")) by("export-analysis").hidden = !report.values.length && !portfolio.navHistory;
   if (report.values.length) {
     const sectors = sectorExposure(report,portfolio,demo);
@@ -697,7 +907,7 @@ function draw() {
   renderPerformance();
   renderSimulationRisk();
   renderPortfolioJournal();
-  if (portfolioRiskPage || portfolioSimulationPage) renderRealRisk(demo ? emptyJournal() : readPrivateJournal());
+  if (portfolioRiskPage || portfolioSimulationPage) renderRealRisk(demo ? emptyJournal() : scopedJournal());
 }
 
 function orderClassification(value) {
@@ -716,7 +926,7 @@ function orderClassification(value) {
 
 function drawOrders() {
   if (!by("trade-list")) return;
-  const accounts = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row=>row.account))];
+  const accounts = [...new Set(scopedPortfolio().positions.filter(row=>row.quantity>0).map(row=>row.account))];
   const draft = {account:accounts[0],side:"sell",symbol:"",quantity:"",price:"",fee:"0",currency:portfolio.base};
   by("trade-list").innerHTML = [...orders,draft].map((order,index)=>{
     const isDraft = index === orders.length;
@@ -993,7 +1203,9 @@ importInput.addEventListener("change",async ()=>{
     await portfolioDatabaseReady;
     const journal = raw?.localJournal ?? raw;
     let type, result;
-    if (Array.isArray(raw?.positions)) {
+    if(raw?.type==="market-account-values"){
+      type="分账户估值";result=importAccountValues(raw);
+    } else if (Array.isArray(raw?.positions)) {
       const backup = ["navHistory","localJournal","rates","weights","scenarios"].some(key=>Object.hasOwn(raw,key));
       type = backup ? "组合备份" : "持仓";
       result = await (backup ? restorePortfolioBackup(raw) : importPortfolioPositions(raw,raw.positions));
@@ -1013,7 +1225,8 @@ importInput.addEventListener("change",async ()=>{
     } else {
       throw new Error("无法识别。请选择组合备份、持仓、完整历史分析或流水 JSON。");
     }
-    if (type!=="流水") {
+    if (type!=="流水" && type!=="分账户估值") {
+      refreshScope();
       resetSimulationTransactions();
       by("base-currency").value = portfolio.base;
       drawOrders();
@@ -1160,6 +1373,7 @@ const refreshLivePortfolio = (force = false)=>{
   }
 };
 by("refresh").addEventListener("click",()=>refreshLivePortfolio(true));
+initScope();
 initPortfolioAnalysis();
 initNavChart();
 initPerformance();
@@ -1188,6 +1402,7 @@ const portfolioDatabaseReady = openDatabase().finally(()=>{
     }
   }
   navInitialized = true;
+  refreshScope();
   refreshNavHistory(portfolio,livePortfolio,demo);
   refreshPerformance();
 });

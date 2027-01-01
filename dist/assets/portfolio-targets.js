@@ -3,7 +3,7 @@
 const targetStorageKey = "market-portfolio-targets-v1";
 let demoTargets = [];
 const targetKey = row => JSON.stringify([row.account,row.currency,row.symbol]);
-const targetBookKey = () => portfolio.name;
+const targetBookKey = () => portfolio.name+scopeSuffix;
 const targetQuantity = (positions, target) => sum(positions.filter(row => row.kind !== "cash" && targetKey(row) === targetKey(target)), "quantity") ?? 0;
 const targetDigits = new Intl.NumberFormat("en-US", {maximumFractionDigits:10});
 const targetUnits = value => fnum(value) ? targetDigits.format(value) : "—";
@@ -50,7 +50,7 @@ function renderTargetFunding(outcome, rates) {
   const select = by("funding-account");
   const choices = [...new Set(funding.rows.map(row=>row.account))];
   const selected = choices.includes(select.value) ? select.value : "";
-  const markup = '<option value="">全部账户</option>' + options(Object.fromEntries(choices.map(name=>[name,name])),selected);
+  const markup = '<option value="">'+(scopeSuffix?'所选账户':'全部账户')+'</option>' + options(Object.fromEntries(choices.map(name=>[name,name])),selected);
   if (select.dataset.options !== markup) {
     select.innerHTML = markup;
     select.value = selected;
@@ -92,7 +92,7 @@ function targetReference(target, report, rates) {
 function renderTargetPlan(report, after, outcome, rates) {
   const form = by("target-form");
   if (!form) return;
-  const accounts = [...new Set(portfolio.positions.map(row => row.account))];
+  const accounts = [...new Set(scopedPortfolio().positions.map(row => row.account))];
   const account = form.elements.account;
   const optionMarkup = options(Object.fromEntries(accounts.map(name => [name,name])),account.value || accounts[0]);
   if (account.dataset.options !== accounts.join("\n")) {
@@ -166,7 +166,7 @@ function initTargetPlan() {
     const quantity = numberFromInput(fields.quantity), price = numberFromInput(fields.price);
     const weighted = fields.unit === "weight";
     const fee = numberFromInput(fields.fee) ?? 0;
-    if (!portfolio.positions.some(row => row.account === account) || !currencyValid(currency) || !symbolValid(symbol)
+    if (!scopedPortfolio().positions.some(row => row.account === account) || !currencyValid(currency) || !symbolValid(symbol)
       || (inferredCoin && currency !== "USD") || !fnum(quantity) || quantity < 0 || (weighted && quantity > 100) || (fnum(price) && price <= 0) || fee < 0) {
       status.textContent = "请检查账户、代码、币种、数量、价格和费用。";
       return;
@@ -175,7 +175,7 @@ function initTargetPlan() {
     const row = {account,currency,symbol,quantity:weighted ? null : quantity,price,fee,classification,sector:stockSectorValue(fields.sector),
       ...(weighted ? {weight:quantity} : {})};
     const existing = targets.find(target => targetKey(target) === targetKey(row));
-    row.start = !fnum(existing?.weight) && fnum(existing?.start) ? existing.start : targetQuantity(portfolio.positions,row);
+    row.start = !fnum(existing?.weight) && fnum(existing?.start) ? existing.start : targetQuantity(scopedPortfolio().positions,row);
     const report = simulationAnalysis?.before;
     if (weighted) row.startWeight = fnum(existing?.startWeight) ? existing.startWeight
       : report && report.validCount === report.values.length ? navWeight(targetHoldingValue(report,row),report.nav) : null;
@@ -214,7 +214,7 @@ function initTargetPlan() {
   by("generate-target-trades").addEventListener("click", () => {
     const targets = targetPlan();
     const manual = orders.filter(row => row.source !== "target");
-    const accounts = new Set(portfolio.positions.map(row => row.account));
+    const accounts = new Set(scopedPortfolio().positions.map(row => row.account));
     if (targets.some(row => !accounts.has(row.account))) {
       status.textContent = "有目标所属账户已不在组合中，请检查目标设置。";
       return;

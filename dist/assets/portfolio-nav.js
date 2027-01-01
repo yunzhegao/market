@@ -194,7 +194,7 @@ function navDays(history, now, range = navView.range==="ledger" ? "year" : navVi
 }
 
 function navSavedPoints(base, days) {
-  const cached = new Map((localRead(navPointsKey,{})[base] ?? []).map(row=>[row.date,row]));
+  const cached = new Map((localRead(navPointsKey+scopeSuffix,{})[base] ?? []).map(row=>[row.date,row]));
   return days.flatMap(({date,basis,estimated,reconciled})=>{
     const point = cached.get(date);
     return point?.basis === basis && fnum(point.value) ? [{...point,estimated,...(reconciled ? {reconciled:true} : {})}] : [];
@@ -236,16 +236,17 @@ async function loadNavPrices(days, base, failures) {
 }
 
 function saveNavPoints(days, base, missing) {
+  if(days.some(d=>d.basis.slice(32)!==scopeSuffix))return;
   const added = days.flatMap(({date,holdings,basis})=>{
     const point = navPoint(date,holdings,base,navPriceSeries,missing);
     return point ? [{...point,basis}] : [];
   });
   if (!added.length) return;
-  const book = localRead(navPointsKey,{});
+  const book = localRead(navPointsKey+scopeSuffix,{});
   const merged = new Map((book[base] ?? []).map(row=>[row.date,row]));
   for (const row of added) merged.set(row.date,row);
   book[base] = [...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-navHistoryDays);
-  navStorageError = !localWrite(navPointsKey,book);
+  navStorageError = !localWrite(navPointsKey+scopeSuffix,book);
 }
 
 async function refreshNavHistory(state, automatic, isDemo, force = false) {
@@ -256,7 +257,7 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
   }
   const now = Date.now();
   const base = valuationMode.native || state.base;
-  const windowDays = navDays(state.navHistory,now,"year");
+  const windowDays = navDays(scopedPortfolio().navHistory,now,"year");
   const days = navMissingDays(base,windowDays);
   if (!automatic || !days.length) {
     navMessage = automatic ? "" : "开启自动行情后更新历史估值。";
@@ -357,7 +358,7 @@ function navFlowWindow(book,series,base,range,now) {
   const requested = full ? {from:series.from,to:series.to} : navRangeDates(range==="ledger"?"year":range,now);
   if(ready && series.latest.source==="live" && series.to>requested.to)requested.to=series.to;
   const {from,to} = requested;
-  const days = full ? [] : navDays(portfolio.navHistory,now,range==="ledger"?"year":range);
+  const days = full ? [] : navDays(scopedPortfolio().navHistory,now,range==="ledger"?"year":range);
   const points = navSavedPoints(base,days).filter(row=>!ready || row.date<series.from || row.date>series.to);
   const result = {requested,expected:Math.max(0,(navCutoff(to)-navCutoff(from))/navDayMs+1),points,
     investment:{state:series.state,rows:[]}};
@@ -687,7 +688,7 @@ function drawNavPlot(rows, from, to, base) {
       const n=Math.min(limit,rows.length);
       return Array.from({length:n},(_,i)=>navCutoff(rows[n===1?0:Math.round(i*(rows.length-1)/(n-1))].date));
     }};
-  const previousDay = market && !rows[0].ledger && mode==="day" ? navDay(portfolio.navHistory,navDate(navCutoff(from)-navDayMs)) : null;
+  const previousDay = market && !rows[0].ledger && mode==="day" ? navDay(scopedPortfolio().navHistory,navDate(navCutoff(from)-navDayMs)) : null;
   const prior = previousDay ? navSavedPoints(base,[previousDay])[0] : null;
   target.hidden = false;
   target.classList.toggle("nav-no-dip",dd && rows.every(r=>r.value===0));
@@ -754,7 +755,7 @@ function renderNavHistory(base, isDemo) {
   if (!by("nav-history")) return;
   by("nav-history").hidden=isDemo;
   if (isDemo) return;
-  const now=Date.now(), book=readPrivateJournal(), series=reconciledRiskSeries(book,base);
+  const now=Date.now(), book=scopedJournal(), series=reconciledRiskSeries(book,base);
   const {points,investment,requested}=navFlowWindow(book,series,base,navView.range,now);
   renderNavBridge(investment);
   const s=investment.summary;

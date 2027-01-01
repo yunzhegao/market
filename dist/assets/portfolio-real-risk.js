@@ -1,16 +1,17 @@
 "use strict";
 
 const realRiskKey = "market-real-risk-settings-v1";
-const realRiskScope = () => JSON.stringify([portfolio.name,portfolio.base]);
+const realRiskScope = () => JSON.stringify([portfolio.name,portfolio.base])+scopeSuffix;
 const realRiskView = {plot:null, selected:null, result:null, settingsKey:null, asOf:null};
 
 function reconciledRiskSeries(book, base) {
+  if(scopeFailure)return {state:"accountHistory"};
   book=monetaryView(book,base);
   const coverage = book.coverage;
   if (!coverage) return {state:"coverage"};
   const depositStart=book.flowConvention==="depositStartWithdrawalEnd";
   const checkpoints = book.entries.filter(row => row.kind === "equity" && row.currency === base
-    && !row.pending && (row.amount > 0 || (depositStart && row.amount===0 && row.date===coverage.from)) && row.date >= coverage.from && row.date <= coverage.to)
+    && !row.pending && (row.amount > 0 || (depositStart && row.amount===0 && (scopeSuffix || row.date===coverage.from))) && row.date >= coverage.from && row.date <= coverage.to)
     .sort((a, b) => a.date.localeCompare(b.date));
   extendValuations(checkpoints,base);
   if (checkpoints.length < 2) return {state:"checkpoints"};
@@ -37,7 +38,7 @@ function reconciledRiskSeries(book, base) {
     const flow = flows.get(date) ?? 0;
     const incoming = deposits.get(date) ?? 0;
     const capital = previous.nav + incoming;
-    const change = capital > 0 ? (nav - flow + incoming) / capital : NaN;
+    const change = capital > 0 ? (nav - flow + incoming) / capital : scopeSuffix && nav===0 && flow===0 ? 1 : NaN;
     if (!(change > 0) || !fnum(change)) return {state:"valuation", date};
     const value = previous.value * change;
     if (!fnum(value) || !(value > 0)) return {state:"valuation", date};
@@ -85,11 +86,11 @@ function realRiskAssumptions(asOf) {
   const {limit, shock, exposure, add} = realRiskFields();
   if (!limit) {
     const settings = localRead(realRiskKey, {})[realRiskScope()] ?? {};
-    return {limit:(settings.limit ?? 15) / 100, shock:(settings.shock ?? 10) / 100, add:settings.add ?? 0,
+    return {limit:policyRates().limit, shock:(settings.shock ?? 10) / 100, add:settings.add ?? 0,
       exposure:asOf && settings.date === asOf ? settings.exposure : null};
   }
   const number = field => field?.validity.valid ? numberFromInput(field.value) : null;
-  return {limit:number(limit) / 100, shock:number(shock) / 100, exposure:number(exposure), add:number(add) ?? 0};
+  return {limit:policyRates().limit, shock:number(shock) / 100, exposure:number(exposure), add:number(add) ?? 0};
 }
 
 function realRiskMetrics(id, rows) {
@@ -116,6 +117,7 @@ function showRealRiskPoint() {
 }
 
 function realRiskMessage(series) {
+  if(series?.state==="accountHistory")return "请补充分账户估值。";
   const messages = {
     coverage:"缺少同口径净值记录，请确认流水的覆盖区间。",
     checkpoints:"覆盖区间内需要至少两条已核对的 " + portfolio.base + " 全组合期末净值。",
@@ -134,7 +136,7 @@ function syncRealBudgetFields(series, force = false) {
   const scope = realRiskScope();
   const settings = localRead(realRiskKey,{})[scope] ?? {};
   if (force || scope !== realRiskView.settingsKey) {
-    limit.value = settings.limit ?? 15;
+    limit.value = drawPolicy.limit;
     shock.value = Math.max(5,Math.min(25,settings.shock ?? 10));
     add.value = settings.add ?? 0;
   }
@@ -146,27 +148,28 @@ function syncRealBudgetFields(series, force = false) {
   exposure.disabled = series?.state !== "ready";
 }
 
-const realDrawdownThresholds = {warning:.10,stop:.12,reduce:.13,reduceUpper:.14};
+
 
 function renderRealDrawdown(series) {
   const target = by("real-drawdown");
   if (!target) return;
   target.hidden = series?.state!=="ready";
   if (target.hidden) return;
-  const stored = realRiskAssumptions(series.to).limit;
-  const limit = stored>0 && stored<1 ? stored : .15;
+  const limit=policyRates().limit;
   const depth = Math.max(0,-series.latest.drawdown);
   const remaining = limit-depth;
-  const {warning,stop,reduce,reduceUpper} = realDrawdownThresholds;
+  const level = depth+1e-12;
+  const state=level>=limit?"达到上限":level>=policyRates().reduceUpper?"减仓上沿":level>=policyRates().reduce?"减仓":level>=policyRates().stop?"停买":level>=policyRates().warning?"警戒":"未触警";
+  const {warning,stop,reduce,reduceUpper} = policyRates();
   const scale = depth => Math.min(100,depth/limit*100);
   const thresholds = [
-    [warning,"10% 警戒"],[stop,"12% 停买"],
-    [reduce,limit>=reduceUpper ? "13–14% 减仓" : performancePercent(reduce)+" 减仓"],
+    [warning,drawPolicy.warning+"% 警戒"],[stop,drawPolicy.stop+"% 停买"],
+    [reduce,drawPolicy.reduce+"–"+drawPolicy.reduceUpper+"% 减仓"],
   ].filter(([value])=>value<limit);
   const marks = thresholds.flatMap(([value])=>value===reduce && reduceUpper<limit ? [value,reduceUpper] : [value]);
   const limitLabel = (limit*100).toLocaleString("en-US",{maximumFractionDigits:2})+"% 上限";
   const style = depth>=Math.min(stop,limit) ? "drawdown-stop" : depth>=warning ? "drawdown-warning" : "";
-  target.innerHTML = '<div class="section-line"><strong>回撤红线</strong><span class="'+(remaining<0?"down":"")+'">'
+  target.innerHTML = '<div class="section-line"><strong>回撤红线 · '+state+'</strong><span class="'+(remaining<0?"down":"")+'">'
     +(remaining<0?"超过上限 ":"距上限 ")+esc(performancePp(Math.abs(remaining)))+'</span></div>'
     +'<div class="real-drawdown-track '+style+'" role="meter" aria-label="实盘回撤占上限比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
     +scale(depth).toFixed(2)+'" aria-valuetext="'+esc(performancePercent(depth)+" 回撤，"+limitLabel)+'">'

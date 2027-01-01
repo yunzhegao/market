@@ -59,7 +59,7 @@ const performanceRiskDefinitions = [
 const performancePp = value => fnum(value) ? plus(value*100)+" pp" : "—";
 const performancePercent = value => fnum(value) ? fmt(value*100)+"%" : "—";
 const performanceSigned = value => fnum(value) ? '<span class="'+tone(value)+'">'+pctText(value*100)+'</span>' : "—";
-const performanceScope = () => analysisPreferences.account ?? null;
+const performanceScope = () => null;
 const performanceReference = () => Object.hasOwn(performanceBenchmarks,analysisPreferences.benchmark) ? analysisPreferences.benchmark : "spyMix";
 
 function performanceAccounts(state) {
@@ -91,7 +91,7 @@ function performanceSymbols(state,from,to) {
 }
 
 async function refreshPerformance(force=false) {
-  if (!navInitialized || demo || !hasApi || !livePortfolio || (!portfolio.positions.length && !portfolio.navHistory)) return;
+  if (!navInitialized || demo || !hasApi || !livePortfolio || (!scopedPortfolio().positions.length && !scopedPortfolio().navHistory)) return;
   if (performanceLoading) {
     performanceQueued = true;
     performanceForceQueued ||= force;
@@ -99,7 +99,7 @@ async function refreshPerformance(force=false) {
   }
   const now = Date.now();
   const {from,to} = navRangeDates("year",now);
-  const symbols = performanceSymbols(portfolio,from,to).filter(symbol=>{
+  const symbols = performanceSymbols(scopedPortfolio(),from,to).filter(symbol=>{
     const request = performanceRequests.get(symbol);
     return force || request?.date!==to || (!request.full && now-request.time>=15*60000);
   });
@@ -241,7 +241,7 @@ function renderPerformanceAccounts(accounts,from,to,base) {
   const details = by("performance-accounts");
   details.hidden = accounts.length<2 || Boolean(simulationRequested && simulationAnalysis?.after);
   if (details.hidden || !details.open) return;
-  const data = accounts.map(name=>({name,result:performanceSeries(performanceSchedule(portfolio,from,to,name),base,performancePrices)}));
+  const data = accounts.map(name=>({name,result:performanceSeries(performanceSchedule(scopedPortfolio(),from,to,name),base,performancePrices)}));
   const ready = data.filter(row=>row.result.rows.length>=2);
   const start = ready.map(row=>row.result.rows[0].date).sort().at(-1);
   const end = ready.map(row=>row.result.rows.at(-1).date).sort()[0];
@@ -321,14 +321,14 @@ function historicalAvailability() {
 }
 
 function analysisDataset(range,now,{recordedOnly=false,account=performanceScope()}={}) {
-  if (account!==null && !performanceAccounts(portfolio).includes(account)) account = null;
+  if (account!==null && !performanceAccounts(scopedPortfolio()).includes(account)) account = null;
   const requested = navRangeDates(range,now), base = portfolio.base;
   const {from,to} = requested;
   const scenario = simulationRequested ? simulationAnalysis?.after : null;
   const scope = account===null ? scenario : scenario && {
     values:scenario.values.filter(row=>row.account===account),nav:scenario.accounts.get(account)??0,
   };
-  const schedule = scenario ? performanceFixedSchedule(scope,from,to) : performanceSchedule(portfolio,from,to,account);
+  const schedule = scenario ? performanceFixedSchedule(scope,from,to) : performanceSchedule(scopedPortfolio(),from,to,account);
   const result = demo ? {rows:[]} : performanceSeries(schedule,base,performancePrices,{recordedOnly:recordedOnly&&!scenario});
   const {rows} = result;
   const comparisons = Object.fromEntries(Object.entries(performanceBenchmarks).map(([key,{mix}])=>
@@ -340,7 +340,7 @@ function analysisDataset(range,now,{recordedOnly=false,account=performanceScope(
 
 function currentRiskAssets({account,scenario}) {
   const report = scenario ? simulationAnalysis?.after : simulationAnalysis?.before;
-  const positions = (report?.values ?? portfolio.positions).filter(row=>row.quantity>0 && (account===null || row.account===account));
+  const positions = (report?.values ?? scopedPortfolio().positions).filter(row=>row.quantity>0 && (account===null || row.account===account));
   const assets = mergeAssets(positions);
   const nav = sum(assets,"marketValue");
   return assets.filter(attributionAsset).map(row=>({...row,key:performanceKey(row),label:performanceLabel(row),
@@ -403,7 +403,7 @@ function renderRiskAnalysis() {
   const assets = currentRiskAssets(data);
   riskView.report = {...data,rate,risk,assets};
   renderRiskOverview(riskView.report);
-  by("risk-account").textContent = account ?? "全部账户";
+  by("risk-account").textContent = account ?? scopeLabel();
   by("risk-rate-currency").textContent = base;
   if (document.activeElement!==rateInput || rateInput.dataset.currency!==base) {
     rateInput.value = manual ? analysisRates[base] : "";
@@ -485,7 +485,8 @@ function showRollingRiskPoint(view) {
 function renderPerformance() {
   renderExportAvailability();
   if (!by("performance-chart")) return;
-  const accounts = performanceAccounts(portfolio);
+  const accounts = performanceAccounts(scopedPortfolio());
+  if(by("performance-accounts"))by("performance-accounts").hidden=true;
   updatePerformanceAccounts(accounts);
   const base = portfolio.base;
   const {requested:range,result,comparisons,bench:benchmark,drawdown} = analysisDataset(performanceView.range,Date.now());

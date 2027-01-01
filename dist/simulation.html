@@ -16,16 +16,16 @@
   <script defer src="./assets/portfolio-model.js?v=1b145175ee8ef5"></script>
   <script defer src="./assets/workspace.js?v=8335c7a6e917fc"></script>
   <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
-  <script defer src="./assets/portfolio-nav.js?v=75f2abd1c95349"></script>
+  <script defer src="./assets/portfolio-nav.js?v=5745d00e1efa32"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
-  <script defer src="./assets/portfolio-performance.js?v=6f93f597870b68"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=48258c88f9ddee"></script>
-  <script defer src="./assets/portfolio-journal.js?v=7d91646b5156a2"></script>
-  <script defer src="./assets/portfolio-targets.js?v=14573e48a90cc1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=bbb121bedf8b72"></script>
-  <script defer src="./assets/portfolio-simulation.js?v=2c4c95925b658c"></script>
-  <script defer src="./assets/portfolio.js?v=1a976b5554f391"></script>
+  <script defer src="./assets/portfolio-performance.js?v=3db8629881bf89"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=8193dfae159118"></script>
+  <script defer src="./assets/portfolio-journal.js?v=f26ff36372efaf"></script>
+  <script defer src="./assets/portfolio-targets.js?v=ffc04f7451ba42"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=d188bed8cb3970"></script>
+  <script defer src="./assets/portfolio-simulation.js?v=58f17263f6d43d"></script>
+  <script defer src="./assets/portfolio.js?v=4ea56bd33c08a1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 <style>
 #mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -33,6 +33,33 @@
 .method-tag{display:inline-block;font-size:.76rem;line-height:1.5;vertical-align:.13em;padding:.04rem .46rem;border-radius:.35rem;margin-right:.52rem;font-weight:650;white-space:nowrap}
 .method-tag.live{color:#087854;background:#e1f5eb}.method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
 .basis-caption{font-size:.84rem;line-height:1.6;margin:.2rem 0 .5rem;color:var(--muted);overflow-wrap:anywhere}
+</style>
+<style>
+.scope-tools,.scope-group,#scope-list,#policy-form .section-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.scope-tools,#policy-form .section-line{justify-content:space-between}
+.scope-tools{padding:10px 0 6px;font-size:14px}
+.scope-group{min-width:0}
+#scope-list{gap:5px}
+#scope-list button{border:1px solid var(--line);background:var(--page);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;border-radius:18px;padding:5px 12px;max-width:100%;overflow-wrap:anywhere}
+#scope-list button[aria-pressed=true]{color:white;background:var(--accent);border-color:var(--accent)}
+#scope-list button:hover{border-color:var(--accent)}
+#scope-count,#scope-note,#policy-form p{color:var(--muted);font-size:13px;line-height:1.6}
+#scope-note{padding:6px 0}
+#policy-editor{background:var(--page);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:0;width:min(520px,94vw);max-height:90vh;margin:auto}
+#policy-editor::backdrop{background:rgb(5 13 29 / .42)}
+#policy-form{padding:20px}
+#policy-form h2{margin:0;font-size:19px}
+#policy-form p{margin:12px 0}
+#policy-inputs label{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+#policy-inputs input{margin-left:auto;width:7em;font-size:16px;text-align:right;background:var(--page);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 7px}
+#policy-error{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:12px}
+#real-budget-limit[readonly]{cursor:pointer}
+.drawdown-thresholds{flex-wrap:wrap}
+@media(max-width:660px){.scope-tools{display:grid;grid-template-columns:1fr auto}.scope-group{display:contents}#scope-list{grid-column:1/-1;grid-row:2}#scope-policy{grid-column:2;grid-row:1}#scope-count{grid-row:3}#scope-count:empty{display:none}}
+#journal-splits{padding:10px 0;border-block:1px solid var(--line)}
+#journal-splits label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;overflow-wrap:anywhere}
+#journal-splits small{display:block;color:var(--muted)}
+#journal-splits input{width:9em;text-align:right}
 </style>
 </head>
 <body>
@@ -78,6 +105,25 @@
         <button type="button" class="text-button" id="reset-simulation">重置</button>
       </div>
     </div>
+    <div class="scope-tools">
+      <div class="scope-group" role="group" aria-label="账户范围，可多选">
+        <strong>账户范围</strong>
+        <div id="scope-list"></div>
+        <small id="scope-count"></small>
+      </div>
+      <button type="button" class="compact-button pill-button" id="scope-policy" aria-haspopup="dialog">回撤设置</button>
+    </div>
+    <div id="scope-note" role="status" hidden></div>
+    <dialog id="policy-editor" aria-labelledby="policy-title">
+      <form id="policy-form">
+        <div class="section-line"><h2 id="policy-title">回撤设置</h2><button type="button" id="policy-cancel" aria-label="关闭" class="compact-button">×</button></div>
+        <p>按所选账户合并后的收益率回撤判断。三个页面共用这组阈值，各自记住账户范围。</p>
+        <div id="policy-inputs"></div>
+        <p>从警戒到上限依次递增，均为正数。停买线控制模拟加仓额度，减仓区间仅作提醒。历史模拟另有参考上限。</p>
+        <div role="alert" id="policy-error"></div>
+        <div class="section-line"><button class="text-button" type="button" id="policy-reset">恢复默认值</button><button type="submit" class="solid-button pill-button">保存设置</button></div>
+      </form>
+    </dialog>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
     <p id="mark-status" role="status" hidden></p>
@@ -140,7 +186,7 @@
         <div class="section-line"><h2 id="real-budget-title"><span class="method-tag stress">压力测试</span>加仓风险预算</h2><span id="real-budget-date"></span></div>
         <div class="decision-budget-grid">
           <div class="decision-budget-controls">
-            <label>实盘回撤上限 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" value="15"></label>
+            <label>回撤上限 % <input readonly title="点击打开回撤设置" id="real-budget-limit" type="number" min="0.01" max="99.99" step="any"></label>
             <label>拟新增股票仓位 <output id="real-budget-add-value"></output>
               <input id="real-budget-add" type="range" min="0" max="10000" step="10" value="0"></label>
             <label>非现金资产下跌幅度 <output id="real-budget-shock-value"></output>

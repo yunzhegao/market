@@ -64,7 +64,7 @@ function renderSimulationAllocation(before, after, sectors, afterSectors) {
     td(esc(name)),td(ratio(a)),td(ratio(b)),td(fnum(delta) ? plus(delta) + " pp" : "—",tone(delta)),
   ]),"当前持仓缺价格或汇率，暂无法计算权重");
   const basis = {
-    positions:"同代码、同币种跨账户合并。权重以各自完整组合市值为分母。",
+    positions:"同代码、同币种跨账户合并。权重以所选范围的相应市值为分母。",
     sectors:"合并直接持有与已知 ETF 行业权重。未披露部分列为行业未分类。",
     regions:"按证券上市地归类。ETF 归入其挂牌市场。现金、现金替代和加密现货单列。",
   };
@@ -201,7 +201,7 @@ function normalizeSimulationConstraints(raw) {
 function syncSimulationConstraints() {
   const settings = simulationConstraintSettings();
   const account = by("budget-account");
-  const available = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row=>row.account))];
+  const available = [...new Set(scopedPortfolio().positions.filter(row=>row.quantity>0).map(row=>row.account))];
   const markup = '<option value="">请选择账户</option>'+options(Object.fromEntries(available.map(name=>[name,name])));
   if (account.dataset.options !== markup) {
     account.innerHTML = markup;
@@ -298,10 +298,10 @@ function renderRealBudget() {
   const settings = simulationConstraintSettings();
   const funding = pending ? {message:"请先核对方案交易和账户资金。"} : budgetFundingLimit(report,rates,settings);
   const concentration = fresh && eligibleBasis && fnum(funding.limit) ? budgetConcentrationLimit(report,activeSectors,settings) : {};
-  const stop = verified && -series.latest.drawdown>=Math.min(realDrawdownThresholds.stop,assumed.limit);
+  const stop = verified && -series.latest.drawdown>=Math.min(policyRates().stop,assumed.limit);
   const fundingAligned = fresh && settings.currency && budgetFxAligned(settings.currency,series.to);
   const ready = fundingAligned && eligibleBasis && !invalidExposure && fnum(theoretical) && fnum(funding.limit) && (stop || fnum(concentration.limit));
-  const final = ready ? stop ? 0 : Math.min(theoretical,funding.limit,concentration.limit) : null;
+  const final = stop ? 0 : ready ? Math.min(theoretical,funding.limit,concentration.limit) : null;
   by("budget-constraint-note").textContent = [funding.message,concentration.message].filter(Boolean).join(" ");
   renderSimulationSummary(report,Boolean(after),loss);
   by("real-budget-date").textContent = verified ? "估值截至 "+series.to : "单位净值待核对";
@@ -328,7 +328,7 @@ function renderRealBudget() {
   if (fresh && fnum(funding.limit) && !fundingAligned) notes.push("结算币种缺少有效汇率。");
   if (invalidExposure) notes.push("基准日非现金敞口应介于零与当日净值之间。");
   if (enoughCash===false) notes.push("拟新增金额超过可用于情景的 "+realRiskCurrency(liquid)+"。");
-  if (stop && ready) notes.push("实盘回撤已触及停买线。");
+  if(stop)notes.push("已触及 "+drawPolicy.stop+"% 停买线。");
   if (fnum(final) && assumed.add>final+.005) notes.push("拟新增金额超过最终额度。");
   if (fnum(remaining) && remaining<0) notes.push("压力情景超过回撤目标。");
   by("real-budget-status").textContent = notes.filter(Boolean).join(" ");
@@ -339,7 +339,7 @@ function renderRealBudget() {
 function drawExchanges() {
   const panel = by("exchange-list");
   if (!panel) return;
-  const accounts = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row => row.account))];
+  const accounts = [...new Set(scopedPortfolio().positions.filter(row=>row.quantity>0).map(row => row.account))];
   const rates = activeRates();
   panel.innerHTML = exchanges.length ? exchanges.map((row,index) => {
     const accountOptions = options(Object.fromEntries(accounts.map(name => [name,name])),row.account);
@@ -357,14 +357,14 @@ function drawExchanges() {
 }
 
 function simulationPlan() {
-  return {type:"market-allocation-plan",version:1,base:portfolio.base,
+  return {type:"market-allocation-plan",version:1,base:portfolio.base,accounts:scopeSelected.length?scopeSelected:scopeNames,
     orders,exchanges,targets:targetPlan(),budget:{...realBudgetSettings(),date:realRiskView.asOf,constraints:simulationConstraintSettings()},
     joint:selectedStressScenarios().map(i => portfolio.scenarios[i]?.name).filter(Boolean)};
 }
 
 function validatedSimulationPlan(raw) {
   if (raw?.type !== "market-allocation-plan" || raw.version !== 1 || !currencyValid(raw.base)) throw new Error("请选择配置模拟保存的方案 JSON。");
-  const accounts = new Set(portfolio.positions.filter(row=>row.quantity>0).map(row => row.account));
+  const accounts = new Set(scopedPortfolio().positions.filter(row=>row.quantity>0).map(row => row.account));
   const validRows = key => Array.isArray(raw[key]) && raw[key].length <= 400
     && raw[key].every(row => row && accounts.has(row.account));
   if (!["orders","exchanges","targets"].every(validRows)) throw new Error("方案账户须存在于当前持仓，操作和目标各最多 400 项。");
@@ -374,7 +374,7 @@ function validatedSimulationPlan(raw) {
   const saved = raw.budget ?? {};
   const bounded = (value,low,high) => fnum(value) && value >= low && value <= high ? value : null;
   const budget = raw.base === portfolio.base ? {
-    limit:bounded(saved.limit,.1,99.9) ?? 15,shock:fnum(saved.shock) ? Math.max(5,Math.min(25,saved.shock)) : 10,
+    limit:drawPolicy.limit,shock:fnum(saved.shock) ? Math.max(5,Math.min(25,saved.shock)) : 10,
     add:bounded(saved.add,0,10000) ?? 0,exposure:bounded(saved.exposure,0,Infinity),
     date:validNavDate(saved.date) ? saved.date : null,
   } : {};
@@ -482,7 +482,7 @@ function initSimulationPage() {
     requestSimulationHistory();
   });
   by("add-exchange").addEventListener("click",() => {
-    exchanges.push({account:portfolio.positions[0]?.account ?? "",from:portfolio.base,
+    exchanges.push({account:scopedPortfolio().positions[0]?.account ?? "",from:portfolio.base,
       to:portfolio.base === "USD" ? "SGD" : "USD",amount:"",rate:"",fee:"0"});
     saveSimulationExchanges();
     drawExchanges();

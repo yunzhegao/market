@@ -141,7 +141,7 @@ function drawAllocation() {
   }
   const select = by("allocation-account");
   const saved = select.value;
-  const options = [[all.scope,"全部账户"],...[...accounts.values()].map(row=>[row.scope,row.name])];
+  const options = [[all.scope,scopeSuffix?"所选账户":"全部账户"],...[...accounts.values()].map(row=>[row.scope,row.name])];
   if (accounts.size>1) options.push(["compare","分账户对比"]);
   const markup = options.map(([value,label])=>'<option value="'+esc(value)+'">'+esc(label)+'</option>').join("");
   if (select.innerHTML!==markup) select.innerHTML=markup;
