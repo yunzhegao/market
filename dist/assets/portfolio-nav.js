@@ -562,6 +562,10 @@ function showNavPoint() {
   if (!plot) return;
   const index=Math.min(navView.selected??plot.points.length-1,plot.points.length-1);
   const point=plot.points[index], r=point[5];
+  const flowKind=navFlowKind(r);
+  plot.cursor.setAttribute("fill",navView.selected!==null && flowKind
+    ? "var(--cash-"+flowKind+")" : "var(--chart-line)");
+  const flowText=flowKind ? " · "+(flowKind==="in"?"净入金 ":"净出金 ")+fmt(Math.abs(r.flow))+" "+portfolio.base : "";
   if (money) {
     if (!plot.candle) el.append(" "+portfolio.base);
     if (navView.selected!==null) {
@@ -573,13 +577,14 @@ function showNavPoint() {
     const cash=navCashDrawdown();
     const cycle=cash?r.profitCycle:r.returnCycle;
     el.append(" · "+navCycleNames[cycle.state]+(cycle.ratio!==null?" · 前高 "+cycle.referenceDate:""));
+    if(flowText)el.append(flowText);
     showDrawdownContext(r);
     return;
   }
   if (!r.ledger || !fnum(r.pnl)) return;
   if (metric==="return") el.append(" · 本期收益率 "+navNumber("return",100*r.periodReturn));
   if (metric!=="market" || r.deposits || r.withdrawals) el.append(" · 本期净损益 "+navNumber("pnl",r.pnl)+" "+portfolio.base);
-  if (r.deposits || r.withdrawals) el.append(" · 净入金 "+plus(r.flow)+" "+portfolio.base);
+  if(flowText)el.append(flowText);
 }
 
 function navWeekAxis(from, to, dateLabel) {
@@ -621,7 +626,12 @@ function navPerformanceTicks(target,plot,metric) {
   svg.insertAdjacentHTML("afterbegin",lines.join(""));
 }
 
-// Shape, hue and a page-coloured outline keep cash flows separate from the price line.
+// Use the same signed net amount for the marker, legend and active cursor.
+function navFlowKind(row){
+  if(!row || !Number.isFinite(row.flow))return null;
+  const eps=32*Number.EPSILON*Math.max(1,row.deposits||0,row.withdrawals||0);
+  return Math.abs(row.flow)<=eps ? null : row.flow>0 ? "in" : "out";
+}
 function navFlowMarkers(target,plot,rows,legendId){
   const key=by(legendId);
   if(!key)return;
@@ -630,28 +640,27 @@ function navFlowMarkers(target,plot,rows,legendId){
   const svg=target.querySelector('svg');
   if(!plot||!svg||!rows)return;
   const ns="http://www.w3.org/2000/svg";
-  const labels={in:"净入金",out:"净出金",flat:"同日进出持平"};
+  const labels={in:"净入金",out:"净出金"};
   const used=new Set();
   function symbol(kind,x,y){
-    const shape=document.createElementNS(ns,kind==="in"?"circle":"path");
-    if(kind==="in")shape.setAttribute("r","4.5");
-    else shape.setAttribute("d",kind==="out"?"M0 -5.9 L5.9 0 0 5.9 -5.9 0Z":"M-4 -4H4V4H-4Z");
-    shape.setAttribute("transform","translate("+x+" "+y+")");
+    const shape=document.createElementNS(ns,"circle");
+    shape.setAttribute("cx",x);
+    shape.setAttribute("cy",y);
+    shape.setAttribute("r","3.2");
     shape.setAttribute("fill","var(--cash-"+kind+")");
     shape.setAttribute("stroke","var(--page)");
-    shape.setAttribute("stroke-linejoin","round");
-    shape.setAttribute("stroke-width","1.5");
+    shape.setAttribute("stroke-width","1.2");
     shape.setAttribute("pointer-events","none");
     return shape;
   }
   plot.points.forEach((point,i)=>{
     const r=rows[i];
-    if(!r||(!r.deposits&&!r.withdrawals))return;
-    const kind=r.deposits===r.withdrawals?"flat":r.deposits>r.withdrawals?"in":"out";
+    const kind=navFlowKind(r);
+    if(!kind)return;
     const marker=symbol(kind,plot.x(i),plot.y(point[1]));
     marker.setAttribute("data-flow",kind);
     marker.setAttribute("aria-label",r.date+" "+labels[kind]+" "+fmt(Math.abs(r.flow))+" "+portfolio.base);
-    svg.append(marker);
+    svg.insertBefore(marker,plot.guide);
     used.add(kind);
   });
   for(const [kind,label] of Object.entries(labels)){

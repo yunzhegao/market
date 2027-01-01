@@ -1056,11 +1056,6 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 }
 
 
-:root{--cash-in:#ae7000;--cash-out:#a135a3;--cash-flat:#707070}
-.nav-flow-key:not([hidden]){display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.18rem .9rem;font-size:.75rem;color:var(--muted);margin:.25rem 0}
-.nav-flow-key span{display:inline-flex;align-items:center;gap:.18rem;white-space:nowrap}
-#cash-bridge {margin-bottom:.65rem}
-#flow-return,#flow-summary{font-variant-numeric:tabular-nums;font-size:.85rem;margin:.4rem 0;line-height:1.7}
 .rr-period{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35rem .7rem;margin:.35rem 0}
 .rr-period .work-note{margin:0}
 #rr-range{max-width:100%;flex-wrap:wrap;justify-content:center;border-radius:1rem}
@@ -1068,8 +1063,6 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 #rr-range button{cursor:pointer}
 #real-risk-metrics dd small{display:block;font-weight:500;font-size:.74rem;color:var(--muted)}
 @media(max-width:570px){.rr-period{align-items:flex-start}#rr-range{width:100%}#rr-range button{flex:1;padding:.25rem .15rem}}
-#flow-ledger td{white-space:nowrap}
-#flow-ledger th{position:sticky;top:0;background:var(--page);z-index:1}
 #real-risk-readout{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:flex-start}
 .rr-mode{display:flex;align-items:center;gap:.4rem;margin:.55rem 0 .15rem;flex-wrap:wrap}
 .rr-mode button{cursor:pointer;background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:600;font-size:.8rem;border-radius:1rem;padding:.2rem .65rem}
@@ -1156,14 +1149,14 @@ else {
         <a class="text-button" href="./portfolio.html">管理持仓</a>
       </div>
     </div>
-    <p class="work-note" id="rr-offline-note" hidden>本地预览仅在本页内存中读取组合备份。可导入 JSON 查看已记录的净值与出入金，关闭页面即清除预览。线上账户不受影响。</p>
+    <p class="work-note" id="rr-offline-note" hidden>本地预览仅在本页内存中读取组合备份。可导入 JSON 查看投资表现，关闭页面即清除预览。线上账户不受影响。</p>
     <p id="rr-warning" class="work-error" role="alert" hidden></p>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
     <p id="mark-status" role="status" hidden></p>
     <div class="real-risk-stack">
       <section class="panel work-panel real-risk-compact" aria-labelledby="real-risk-title">
-        <div class="section-line"><h2 id="real-risk-title">收益与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div></div>
+        <div class="section-line"><h2 id="real-risk-title">收益与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">管理估值记录</a></div></div>
         <div class="rr-period">
           <p class="work-note" id="real-risk-status" role="status">正在读取本机估值记录…</p>
           <div class="segments" id="rr-range" hidden role="group" aria-label="收益与回撤区间">
@@ -1181,26 +1174,15 @@ else {
         <section class="real-risk-chart-panel" id="real-risk-series" hidden aria-label="投资表现走势">
           <div class="rr-mode" role="group" aria-label="投资表现指标"><button id="rr-unit" aria-pressed="true" type="button">累计收益率</button><button type="button" id="rr-pnl" aria-pressed="false">累计净损益</button><button id="rr-dd" aria-pressed="false" type="button">投资回撤</button><button id="rr-nav" aria-pressed="false" type="button">账户市值</button></div>
           <div class="chart" id="real-risk-chart" tabindex="0" aria-label="累计收益率，使用左右方向键查看记录" role="group"></div>
-          <div id="rr-flow-key" class="nav-flow-key" hidden></div>
           <div class="chart-readout" id="real-risk-readout" aria-live="polite"></div>
-          <p class="work-note">累计收益率和净损益从区间期初的 0 开始，剔除外部出入金。回撤沿用区间之前的历史高点，账户市值包含出入金。</p>
+          <p class="work-note">累计收益率与净损益从区间期初的 0 开始。回撤按全期历史高点计算。</p>
         </section>
       </section>
     </div>
-    <section class="panel work-panel" id="cash-bridge" hidden aria-label="出入金和投资损益">
-      <div class="section-line"><h2>外部出入金与投资损益</h2><span id="flow-status" class="work-note"></span></div>
-      <div id="flow-content" hidden>
-        <p id="flow-summary"></p><p id="flow-return"></p>
-        <details class="work-method"><summary>资金变动日明细　<span id="flow-count"></span></summary>
-          <div class="work-table-wrap" style="max-height:17rem;overflow:auto"><table class="work-table" id="flow-ledger"></table></div>
-        </details>
-        <p class="work-note">按上方所选区间统计，期初采用区间开始前最近一次估值。同日出入金合并，内部划转、换汇和证券买卖不计入外部流量。单期收益率按当期投资损益除以投入本金计算。期初入金计入当期本金，累计收益率按各期收益率复合。</p>
-      </div>
-    </section>
     <section class="portfolio-journal journal-compact" id="portfolio-journal" aria-label="实际增长与流水">
       <div class="journal-status-line"><span id="journal-status" role="status"></span><a href="./portfolio.html#portfolio-journal" class="text-button">管理流水</a></div>
       <div id="journal-results" class="journal-results" hidden>
-        <span id="journal-growth-period"></span><span>净入金 <strong id="journal-net-in"></strong></span><span><span id="journal-growth-label">投资净增长</span> <strong id="journal-growth"></strong></span>
+        <span id="journal-growth-period"></span><span><span id="journal-growth-label">投资净增长</span> <strong id="journal-growth"></strong></span>
       </div>
     </section>
     <section id="broker-history" class="panel work-panel" aria-labelledby="broker-history-title" hidden>
@@ -2826,51 +2808,6 @@ function navPerformanceTicks(target,plot,metric) {
   svg.insertAdjacentHTML("afterbegin",lines.join(""));
 }
 
-// Shape, hue and a page-coloured outline keep cash flows separate from the price line.
-function navFlowMarkers(target,plot,rows,legendId){
-  const key=by(legendId);
-  if(!key)return;
-  key.replaceChildren();
-  key.hidden=true;
-  const svg=target.querySelector('svg');
-  if(!plot||!svg||!rows)return;
-  const ns="http://www.w3.org/2000/svg";
-  const labels={in:"净入金",out:"净出金",flat:"同日进出持平"};
-  const used=new Set();
-  function symbol(kind,x,y){
-    const shape=document.createElementNS(ns,kind==="in"?"circle":"path");
-    if(kind==="in")shape.setAttribute("r","4.5");
-    else shape.setAttribute("d",kind==="out"?"M0 -5.9 L5.9 0 0 5.9 -5.9 0Z":"M-4 -4H4V4H-4Z");
-    shape.setAttribute("transform","translate("+x+" "+y+")");
-    shape.setAttribute("fill","var(--cash-"+kind+")");
-    shape.setAttribute("stroke","var(--page)");
-    shape.setAttribute("stroke-linejoin","round");
-    shape.setAttribute("stroke-width","1.5");
-    shape.setAttribute("pointer-events","none");
-    return shape;
-  }
-  plot.points.forEach((point,i)=>{
-    const r=rows[i];
-    if(!r||(!r.deposits&&!r.withdrawals))return;
-    const kind=r.deposits===r.withdrawals?"flat":r.deposits>r.withdrawals?"in":"out";
-    const marker=symbol(kind,plot.x(i),plot.y(point[1]));
-    marker.setAttribute("data-flow",kind);
-    marker.setAttribute("aria-label",r.date+" "+labels[kind]+" "+fmt(Math.abs(r.flow))+" "+portfolio.base);
-    svg.append(marker);
-    used.add(kind);
-  });
-  for(const [kind,label] of Object.entries(labels)){
-    if(!used.has(kind))continue;
-    const entry=document.createElement("span"), icon=document.createElementNS(ns,"svg");
-    icon.setAttribute("width","15");icon.setAttribute("height","15");
-    icon.setAttribute("viewBox","0 0 15 15");icon.setAttribute("aria-hidden","true");
-    icon.append(symbol(kind,7.5,7.5));
-    entry.append(icon,label);
-    key.append(entry);
-  }
-  key.hidden=!used.size;
-}
-
 function drawNavPlot(rows, from, to, base) {
   const dd=navView.activeMetric==="dd", market=navView.activeMetric==="market";
   const axisMetric=navCashDrawdown()?"pnl":navView.activeMetric;
@@ -2902,7 +2839,6 @@ function drawNavPlot(rows, from, to, base) {
   });
   const plot=navView.plot;
   if (plot && !market && !dd) navPerformanceTicks(target,plot,axisMetric);
-  navFlowMarkers(target,plot,candle?null:rows,"nav-flow-key");
   target.hidden = !plot;
   by("nav-history-chart-empty").hidden = Boolean(navView.plot);
   showNavPoint();
@@ -2989,7 +2925,7 @@ function renderNavHistory(base, isDemo) {
   by("nav-history-method").textContent=guidance[metric]
     +(s?.rebuilt?" 部分估值根据券商结单和持仓估算，详见每日估值明细。":"")
     +(mode==="week"?" 周 K 取当周已有估值的首、高、低、末值。":mode==="day"?" 日 K 以相邻估值为开收，高低取两者范围。":"");
-  if (!last) { by("nav-flow-key").hidden=true; navView.plot=null; by("nav-history-summary").textContent=""; by("nav-history-readout").textContent=""; return; }
+  if (!last) { navView.plot=null; by("nav-history-summary").textContent=""; by("nav-history-readout").textContent=""; return; }
   const from=rows[0].date, to=last.date;
   const title={market:"账户市值",dd:cash?"净损益回撤":"收益率回撤",pnl:"累计净损益",return:"累计收益率"}[metric];
   by("nav-history-summary").textContent=title+"　"+navNumber(cash?"pnl":metric,last.value)+(market || cash || metric==="pnl"?" "+base:"");
@@ -4855,12 +4791,12 @@ function journalGrowth(book,base) {
 function journalDisplayState(book,base) {
   const stats = journalGrowth(book,base);
   const messages = {
-    unconfirmed:book.entries.length?"已登记流水，尚未确认覆盖区间。":"缺少交易、分红和出入金流水，历史表现仍按持仓快照估算。",
+    unconfirmed:book.entries.length?"已登记流水，尚未确认覆盖区间。":"缺少完整交易流水，历史表现仍按持仓快照估算。",
     needValues:"请在覆盖区间内录入至少两个 "+base+" 的全组合期末净值。",
-    missingFlow:"区间内有出入金缺少金额或折合 "+base+" 的金额，暂无法计算投资净增长。",
-    missingDate:"有出入金尚未确定入账日，暂无法计算投资净增长。",
-    estimated:"含重建估值或待核对记录，按已登记的外部出入金计算。",
-    reconciled:"按已确认区间的期末净值和外部入出金计算。",
+    missingFlow:"区间内有流水缺少金额或折合 "+base+" 的金额，暂无法计算投资净增长。",
+    missingDate:"有流水尚未确定入账日，暂无法计算投资净增长。",
+    estimated:"含重建估值或待核对记录。",
+    reconciled:"按已核对记录计算。",
   };
   const pending = book.entries.filter(row=>row.pending).length;
   return {stats,pending,message:messages[stats.state]};
@@ -4905,10 +4841,9 @@ function renderPortfolioJournal() {
   const section = by("portfolio-journal");
   if (!section) return;
   section.hidden = demo;
-  for (const key of ["cash-bridge","broker-ledger-raw","ledger-snapshots"]) if (by(key)) by(key).hidden=true;
+  for (const key of ["ledger-snapshots"]) if (by(key)) by(key).hidden=true;
   if (demo) return;
   const book = readPrivateJournal();
-  renderCashBridge(book);
   renderSignedSnapshots(book);
   if (!by("journal-table") && !book.entries.length) section.hidden = true;
   const {stats,pending,message} = journalDisplayState(book,portfolio.base);
@@ -4919,7 +4854,6 @@ function renderPortfolioJournal() {
   if (!by("journal-table") && !book.entries.length) by("journal-status").textContent = "实绩流水尚未录入，历史表现为估算。";
   const period = fnum(stats.growth) ? stats.from+" – "+stats.to+" · "+stats.base : "";
   by("journal-results").hidden = !period;
-  by("journal-net-in").textContent = plus(stats.netDeposits);
   by("journal-growth").textContent = plus(stats.growth);
   by("journal-growth-label").textContent = stats.state==="estimated" ? "暂估投资净增长" : "投资净增长";
   by("journal-growth").className = tone(stats.growth);
@@ -4950,10 +4884,10 @@ function renderBrokerHistory(history,summariesOnly=false) {
   const rows = (history?.periods ?? []).filter(row=>!summariesOnly || row.summary);
   by("broker-history").hidden = !rows.length;
   if (!rows.length) return;
-  table("broker-history-table",["账户／区间","期初净值","净入金","期末净值","投资净增长","依据"],rows.map(row=>{
+  table("broker-history-table",["账户／区间","期初净值","期末净值","投资净增长","依据"],rows.map(row=>{
     const growth = Math.round((row.closing-row.opening-row.netDeposits)*100)/100;
     const label = row.summary ? "<strong>"+esc(row.scope)+"</strong>" : esc(row.scope);
-    return [td(label+"<small>"+esc(row.from+" – "+row.to)+"</small>"),td(fmt(row.opening)),td(plus(row.netDeposits)),
+    return [td(label+"<small>"+esc(row.from+" – "+row.to)+"</small>"),td(fmt(row.opening)),
       td(fmt(row.closing)),td(plus(growth),tone(growth)),td(esc((row.estimated?"暂估 · ":"")+row.source))];
   }));
   by("broker-valuation-checks").replaceChildren(...(history.valuationChecks ?? []).map(row=>{
@@ -5104,60 +5038,6 @@ function readLedgerRows(list) {
     for (const field of ["account","symbol","time","type","note","source"]) item[field]=cleanText(row[field],480);
     return item;
   });
-}
-
-function renderCashBridge(book) {
-  const host=by("cash-bridge");
-  if (!host) return;
-  const series=riskWindow(reconciledRiskSeries(book,portfolio.base),book);
-  const archive=book.rawLedger ?? [];
-  const detail=by("broker-ledger-raw");
-  if (detail) {
-    detail.hidden=!archive.length;
-    by("broker-ledger-count").textContent=archive.length+" 条";
-    const showRows=()=>{
-      if (!detail.open) return;
-      const query=by("broker-ledger-filter").value.trim().toLowerCase();
-      const matches=archive.filter(r=>[r.row,r.date,r.account,r.symbol,r.type,r.note].join(" ").toLowerCase().includes(query));
-      by("broker-ledger-count").textContent=matches.length+" / "+archive.length+" 条";
-      table("broker-ledger-table",["序号","券商日期","账户","类型","代码","数量","成交价","原币","金额","佣金","已实现","备注","来源"],
-        matches.slice().reverse().map(r=>[r.row,r.date+" "+r.time,r.account,r.type,r.symbol,r.quantity,r.price,r.currency,r.amount,r.commission,r.realized,r.note,r.source]
-          .map(v=>td(esc(String(v??"—"))))));
-    };
-    detail.ontoggle=showRows;
-    by("broker-ledger-filter").oninput=showRows;
-    showRows();
-  }
-  host.hidden=!book.entries.length;
-  const ready=series.state==="ready";
-  by("flow-content").hidden=!ready;
-  host.hidden=!ready;
-  by("flow-status").textContent=ready ? series.from+" – "+series.to : "";
-  if (!ready) return;
-  const {base,rows,latest}=series;
-  const cash=monetaryView(book,base).entries.filter(e=>journalKinds[e.kind]?.external && e.date>series.from && e.date<=series.to);
-  const asBase=e=>e.currency===base?e.amount:e.conversion.amount;
-  const sumBy=kind=>cash.filter(e=>e.kind===kind).reduce((s,e)=>s+asBase(e),0);
-  const incoming=sumBy("deposit"), outgoing=sumBy("withdrawal"), net=incoming-outgoing;
-  const pnl=latest.cumulativePnl;
-  const moves=rows.flatMap((r,i)=>{
-    const events=cash.filter(e=>e.date===r.date);
-    if (!i || !events.length) return [];
-    const prev=rows[i-1].nav, delta=r.nav-prev;
-    const descriptions=events.map(entry=>{
-      const e=entry.original??entry;
-      const orig=archive.find(a=>a.entryId===e.id);
-      const broker=orig?.date ?? e.note?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
-      return esc((broker?broker+" · ":"")+e.account+" "+journalKinds[e.kind].label+" "+fmt(e.amount)+" "+e.currency);
-    }).join("<br>");
-    return [[td(esc(r.date)),td(descriptions),td(fmt(prev)),td(plus(r.flow)),td(fmt(r.nav)),td(plus(delta)),td(plus(delta-r.flow),tone(delta-r.flow)),td(pctText((r.value/rows[i-1].value-1)*100))]];
-  });
-  by("flow-summary").textContent=base+"  ·  期初 "+fmt(rows[0].nav)+"  ＋  入金 "+fmt(incoming)+"  −  出金 "+fmt(outgoing)
-    +"  ＋  投资损益（"+plus(pnl)+"）  ＝  期末 "+fmt(latest.nav);
-  by("flow-return").textContent="净入金 "+plus(net)+"  ·  时间加权收益率 "+pctText((latest.value/rows[0].value-1)*100)+"  ·  期末回撤 "+pctText(latest.drawdown*100)
-    +"  ·  区间最深回撤 "+pctText(series.maxDrawdown*100);
-  by("flow-count").textContent=cash.length+" 笔 · "+moves.length+" 个估值日";
-  table("flow-ledger",["估值日","券商日期及原币流水","上期市值","外部净流量","期末市值","市值变化","投资损益","单期收益"],moves.reverse(),"区间内无外部出入金");
 }
 
 function readSignedSnapshots(list) {
@@ -5584,7 +5464,6 @@ function renderRealRiskChart() {
     axisFormat:n=>percent?fmt(n,1)+"%":fmt(n,0),
     axisLabel:r=>navDate(r[0]).slice(5).replace("-","/"),pointLabel:r=>navDate(r[0]),quietCursor:true
   });
-  navFlowMarkers(target,realRiskView.plot,rows,"rr-flow-key");
   showRealRiskPoint();
 }
 function showRealRiskPoint() {
@@ -5595,7 +5474,7 @@ function showRealRiskPoint() {
   const row=result.rows[i],prev=result.rows[i-1];
   if(!row)return;
   const extra=document.createElement("span");
-  extra.textContent=(rrMode==="nav"||rrMode==="pnl"?result.base+" · ":"")+"净入金 "+plus(row.flow)+(prev?" · 投资损益 "+plus(row.nav-prev.nav-row.flow):" · 期初")+(rrMode!=="dd"?" · 回撤 "+fmt(row.drawdown*100)+"%":"");
+  extra.textContent=(rrMode==="nav"||rrMode==="pnl"?result.base+" · ":"")+(prev?"本期净损益 "+plus(row.pnl):"期初")+(rrMode!=="dd"?" · 回撤 "+fmt(row.drawdown*100)+"%":"");
   if (rrMode==="dd") {
     const history=realRiskView.result.rows;
     const index=(result.offset??0)+i;
@@ -5611,12 +5490,12 @@ function realRiskMessage(series) {
   const messages = {
     coverage:"缺少同口径净值记录，请确认流水的覆盖区间。",
     checkpoints:"覆盖区间内需要至少两条已核对的 " + portfolio.base + " 全组合期末净值。",
-    undated:"有外部出入金日期待核对。",
-    flow:"请核对 " + series.date + " 的外部出入金金额及折合 " + portfolio.base + " 金额。",
-    sameDay:"还缺外部出入金入账当日的已核对期末净值（" + series.dates?.slice(0,6).join("、") + "）。",
-    valuation:"请核对 " + series.date + " 的净值和出入金，扣除净流量后的净值必须大于零。",
+    undated:"有流水日期待核对。",
+    flow:"请核对 " + series.date + " 的流水金额及折合 " + portfolio.base + " 金额。",
+    sameDay:"还缺资金变动日的期末估值（" + series.dates?.slice(0,6).join("、") + "）。",
+    valuation:"请核对 " + series.date + " 的估值与流水，调整后净值必须大于零。",
   };
-  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + (series.rebuilt ? " 个估值点 · 含重建估算" : " 个净值点") + (series.depositStart ? " · 期初入金、期末出金" : " · 日末出入金")
+  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + (series.rebuilt ? " 个估值点 · 含重建估算" : " 个净值点")
     : messages[series.state];
 }
 
@@ -5724,7 +5603,6 @@ function initRealRisk() {
     realRiskView.selected=null;
     const book=demo?emptyJournal():readPrivateJournal();
     renderRealRisk(book);
-    renderCashBridge(book);
   });
   for (const mode of ["unit","pnl","dd","nav"]) by("rr-"+mode).addEventListener("click",()=>{
     rrMode=mode;
