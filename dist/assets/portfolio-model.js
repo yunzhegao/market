@@ -1,6 +1,6 @@
 "use strict";
 
-const currencyList = ["USD","SGD","HKD","CNY","EUR","GBP","JPY","AUD","CAD","CHF","KRW","TWD","CNH"];
+const currencyList = ["AUD","CAD","CHF","CNH","CNY","EUR","GBP","HKD","JPY","KRW","SGD","TWD","USD"];
 const assetKinds = {stock:"个股", etf:"ETF", crypto:"加密现货", stable:"稳定币", cash:"现金"};
 const equitySectorNames = {
   technology:"信息技术",financials:"金融",communication:"通讯服务",health:"医疗保健",
@@ -200,7 +200,7 @@ function isEquityFund(row) {
 function analyze(positions, state, rates, weights = state.weights, statement=false) {
   const values = valueAssets(positions,state.base,rates);
   // The statement adds penny-rounded line items, including fractional shares.
-  if(statement) for(const row of values) if(numeric(row.marketValue))row.marketValue=Math.round(row.marketValue*100)/100;
+  if(statement) for(const row of values) if(numeric(row.marketValue))row.marketValue=Math.round(row.marketValue/Number(statement)*100)/100*Number(statement);
   const valid = values.filter(row => numeric(row.marketValue));
   const nav = sum(valid,"marketValue");
   const accounted = values.filter(row => attributionAsset(row) && numeric(row.totalImpact));

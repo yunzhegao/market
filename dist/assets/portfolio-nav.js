@@ -255,24 +255,24 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
     return;
   }
   const now = Date.now();
-  const base = state.base;
+  const base = valuationMode.native || state.base;
   const windowDays = navDays(state.navHistory,now,"year");
   const days = navMissingDays(base,windowDays);
   if (!automatic || !days.length) {
     navMessage = automatic ? "" : "开启自动行情后更新历史估值。";
-    return renderNavHistory(base,isDemo);
+    return renderNavHistory(state.base,isDemo);
   }
   const symbols = navPricesNeeded(days,base);
   if (!hasApi && symbols.length) {
     navMessage = "历史估值需要行情接口。";
-    return renderNavHistory(base,isDemo);
+    return renderNavHistory(state.base,isDemo);
   }
   if (!force && now-(navRequestedAt.get(base) ?? 0) < 15*60000) return;
   navBusy = true;
   navRequestedAt.set(base,now);
   const covered = count=>"过去一年估值 "+count+" / "+windowDays.length+" 天";
   navMessage = "正在补齐过去一年 · "+covered(windowDays.length-days.length);
-  renderNavHistory(base,isDemo);
+  renderNavHistory(state.base,isDemo);
   try {
     const failures = [];
     const recentStart = navRangeDates("month",now).from;
@@ -351,6 +351,7 @@ function navRecoveryText(ratio) {
 }
 
 function navFlowWindow(book,series,base,range,now) {
+  book=monetaryView(book,base);
   const ready = series.state==="ready";
   const full = range==="ledger" && ready;
   const requested = full ? {from:series.from,to:series.to} : navRangeDates(range==="ledger"?"year":range,now);

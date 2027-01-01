@@ -5,6 +5,45 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="组合历史表现、回撤归因、集中度与压力测试">
   <meta name="theme-color" content="#ffffff" id="theme-color">
+  <script>
+// The arrows preview the palette that the next click will apply.
+(() => {
+  const key="market-move-colors", themeKey="market-monitor-theme";
+  const root=document.documentElement, byId=id=>document.getElementById(id);
+  function read(name){try{return localStorage.getItem(name)}catch{return null}}
+  function paint(redUp){
+    root.dataset.moves=redUp?"red-up":"green-up";
+    const button=byId("move-colors");
+    if(!button)return;
+    const label=redUp?"切换为绿涨红跌":"切换为红涨绿跌";
+    button.title=label;
+    button.setAttribute("aria-label",label);
+  }
+  function theme(dark){
+    root.dataset.theme=dark?"dark":"light";
+    byId("theme-color").content=dark?"#000000":"#ffffff";
+    const button=byId("theme");
+    if(button) {
+      button.setAttribute("aria-pressed",String(dark));
+      button.title=dark?"切换到日间模式":"切换到夜间模式";
+    }
+  }
+  const sync=()=>{paint(read(key)==="red-up");theme(read(themeKey)==="dark")};
+  sync();
+  document.addEventListener("DOMContentLoaded",()=>{
+    paint(root.dataset.moves==="red-up");
+    byId("move-colors").addEventListener("click",()=>{
+      paint(root.dataset.moves!=="red-up");
+      try{localStorage.setItem(key,root.dataset.moves)}catch{}
+    });
+  },{once:true});
+  window.addEventListener("storage",e=>{
+    if(e.key===key || e.key===null)paint(read(key)==="red-up");
+    if(e.key===themeKey || e.key===null)theme(read(themeKey)==="dark");
+  });
+  window.addEventListener("pageshow",e=>{if(e.persisted)sync()});
+})();
+</script>
   <title>投资组合绩效与风险分析 · 市场观察</title>
 <style>
 
@@ -32,7 +71,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #10141b;
+  --page: #000000;
   --ink: #eef3fb;
   --muted: #a8b3c4;
   --line: #303949;
@@ -1018,7 +1057,13 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
 
 #cash-bridge {margin-bottom:.65rem}
 #flow-return,#flow-summary{font-variant-numeric:tabular-nums;font-size:.85rem;margin:.4rem 0;line-height:1.7}
-#flow-status{display:none}
+.rr-period{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35rem .7rem;margin:.35rem 0}
+.rr-period .work-note{margin:0}
+#rr-range{max-width:100%;flex-wrap:wrap;justify-content:center;border-radius:1rem}
+#rr-range[hidden]{display:none}
+#rr-range button{cursor:pointer}
+#real-risk-metrics dd small{display:block;font-weight:500;font-size:.74rem;color:var(--muted)}
+@media(max-width:570px){.rr-period{align-items:flex-start}#rr-range{width:100%}#rr-range button{flex:1;padding:.25rem .15rem}}
 #flow-ledger td{white-space:nowrap}
 #flow-ledger th{position:sticky;top:0;background:var(--page);z-index:1}
 #real-risk-readout{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:flex-start}
@@ -1041,8 +1086,28 @@ else {
 #mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #mark-status[data-warn="true"]{border-color:#d18c20;background:rgba(209,140,32,.09)}
 .method-tag{display:inline-block;font-size:.76rem;line-height:1.5;vertical-align:.13em;padding:.04rem .46rem;border-radius:.35rem;margin-right:.52rem;font-weight:650;white-space:nowrap}
-.method-tag.live{color:#087854;background:#e1f5eb}.method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
+.method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
 .basis-caption{font-size:.84rem;line-height:1.6;margin:.2rem 0 .5rem;color:var(--muted);overflow-wrap:anywhere}
+</style>
+<style>
+:root {--market-red:#dc2626;--market-green:#15803d;--up:var(--market-green);--down:var(--market-red)}
+:root[data-theme="dark"] {--market-green:#42d87c;--market-red:#ff6868;background:#000000}
+:root[data-moves="red-up"] {--up:var(--market-red);--down:var(--market-green)}
+#move-colors svg {width:20px;height:20px;stroke-width:2.35}
+#move-colors .next-up {stroke:var(--down)}
+#move-colors .next-down {stroke:var(--up)}
+/* Keep warnings, valuation errors and correlations independent of price moves. */
+:root .work-error,:root .chip[data-tone="alert"],.concentration-grid small.down,#real-budget-status.down,#real-drawdown .down {color:var(--market-red)}
+.chip[data-tone="calm"] {color:var(--market-green)}
+.real-drawdown-track.drawdown-stop span {background:var(--market-red)}
+.risk-matrix .correlation-negative {--correlation-color:var(--market-red)}
+.correlation-legend i:first-of-type {background:linear-gradient(90deg,color-mix(in srgb,var(--market-red) 84%,var(--page)),var(--page))}
+.crypto-matrix td[data-correlation="negative"] {background:color-mix(in srgb,var(--market-red) var(--strength),transparent)}
+@media(max-width:520px){
+ .header-inner .header-tools {width:100%;gap:.32rem;flex-wrap:nowrap}
+ .header-tools time {flex:1;min-width:0;white-space:normal;font-size:.68rem;line-height:1.24}
+ .header-tools .site-home {margin-right:auto}
+}
 </style>
 </head>
 <body>
@@ -1065,6 +1130,9 @@ else {
         <time id="sync-time" hidden></time>
         <button class="icon-button" id="refresh" type="button" aria-label="刷新数据" title="刷新数据">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.2 5.9M20 5v6h-6"/></svg>
+        </button>
+        <button class="icon-button" id="move-colors" type="button" aria-label="切换为红涨绿跌" title="切换为红涨绿跌">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="next-up" d="M6.6 16V3.5M2.5 7.7l4.1-4.2 4.1 4.2"/><path class="next-down" d="M17.4 8v12.5m-4.1-4.2 4.1 4.2 4.1-4.2"/></svg>
         </button>
         <button class="icon-button" id="theme" type="button" aria-label="夜间模式" aria-pressed="false" title="切换日夜模式">
           <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 14a9 9 0 0 1-11-11 9.1 9.1 0 1 0 11 11Z"/></svg>
@@ -1091,15 +1159,26 @@ else {
     <p id="mark-status" role="status" hidden></p>
     <div class="real-risk-stack">
       <section class="panel work-panel real-risk-compact" aria-labelledby="real-risk-title">
-        <div class="section-line"><h2 id="real-risk-title"><span class="method-tag live">实盘</span>收益与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div></div>
-        <p class="work-note" id="real-risk-status" role="status">正在读取本机估值记录…</p>
+        <div class="section-line"><h2 id="real-risk-title">收益与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div></div>
+        <div class="rr-period">
+          <p class="work-note" id="real-risk-status" role="status">正在读取本机估值记录…</p>
+          <div class="segments" id="rr-range" hidden role="group" aria-label="收益与回撤区间">
+              <button type="button" data-rr-range="ledger" aria-pressed="true">全期</button>
+              <button type="button" data-rr-range="month" aria-pressed="false">1 月</button>
+              <button type="button" data-rr-range="quarter" aria-pressed="false">3 月</button>
+              <button type="button" data-rr-range="half" aria-pressed="false">半年</button>
+              <button type="button" data-rr-range="year" aria-pressed="false">1 年</button>
+              <button type="button" data-rr-range="mtd" aria-pressed="false">本月</button>
+              <button type="button" data-rr-range="ytd" aria-pressed="false">本年</button>
+            </div>
+        </div>
         <dl class="risk-overview horizontal-metrics" id="real-risk-metrics"></dl>
         <div class="real-drawdown" id="real-drawdown" hidden></div>
-        <section class="real-risk-chart-panel" id="real-risk-series" hidden aria-label="实盘净值走势">
-          <div class="rr-mode" role="group" aria-label="实盘图表指标"><button id="rr-unit" aria-pressed="true" type="button">单位净值</button><button id="rr-dd" aria-pressed="false" type="button">回撤</button><button id="rr-nav" aria-pressed="false" type="button">市值（含出入金）</button></div>
-          <div class="chart" id="real-risk-chart" tabindex="0" aria-label="实盘净值指数，使用左右方向键查看记录" role="group"></div>
+        <section class="real-risk-chart-panel" id="real-risk-series" hidden aria-label="投资表现走势">
+          <div class="rr-mode" role="group" aria-label="投资表现指标"><button id="rr-unit" aria-pressed="true" type="button">累计收益率</button><button type="button" id="rr-pnl" aria-pressed="false">累计净损益</button><button id="rr-dd" aria-pressed="false" type="button">投资回撤</button><button id="rr-nav" aria-pressed="false" type="button">账户市值</button></div>
+          <div class="chart" id="real-risk-chart" tabindex="0" aria-label="累计收益率，使用左右方向键查看记录" role="group"></div>
           <div class="chart-readout" id="real-risk-readout" aria-live="polite"></div>
-          <p class="work-note">单位净值起点为 100，剔除外部出入金。回撤按历史单位净值高点计算，最新估值随行情更新。累计净损益按金额相加，时间加权收益率按各期收益率复合。</p>
+          <p class="work-note">累计收益率和净损益从区间期初的 0 开始，剔除外部出入金。回撤沿用区间之前的历史高点，账户市值包含出入金。</p>
         </section>
       </section>
     </div>
@@ -1110,7 +1189,7 @@ else {
         <details class="work-method"><summary>资金变动日明细　<span id="flow-count"></span></summary>
           <div class="work-table-wrap" style="max-height:17rem;overflow:auto"><table class="work-table" id="flow-ledger"></table></div>
         </details>
-        <p class="work-note">按全组合及流水覆盖期统计。同日出入金合并，内部划转、换汇和证券买卖不计入外部流量。单期收益＝（期末市值 − 上期市值 − 净入金）÷ 上期市值。单位净值按期连乘。</p>
+        <p class="work-note">按上方所选区间统计，期初采用区间开始前最近一次估值。同日出入金合并，内部划转、换汇和证券买卖不计入外部流量。单期收益率按当期投资损益除以投入本金计算。期初入金计入当期本金，累计收益率按各期收益率复合。</p>
       </div>
     </section>
     <section class="portfolio-journal journal-compact" id="portfolio-journal" aria-label="实际增长与流水">
@@ -1364,7 +1443,7 @@ function cryptoAllocationStress(nav,weight,loss,limit) {
 // assets/portfolio-model.js
 "use strict";
 
-const currencyList = ["USD","SGD","HKD","CNY","EUR","GBP","JPY","AUD","CAD","CHF","KRW","TWD","CNH"];
+const currencyList = ["AUD","CAD","CHF","CNH","CNY","EUR","GBP","HKD","JPY","KRW","SGD","TWD","USD"];
 const assetKinds = {stock:"个股", etf:"ETF", crypto:"加密现货", stable:"稳定币", cash:"现金"};
 const equitySectorNames = {
   technology:"信息技术",financials:"金融",communication:"通讯服务",health:"医疗保健",
@@ -1562,7 +1641,7 @@ function isEquityFund(row) {
 function analyze(positions, state, rates, weights = state.weights, statement=false) {
   const values = valueAssets(positions,state.base,rates);
   // The statement adds penny-rounded line items, including fractional shares.
-  if(statement) for(const row of values) if(numeric(row.marketValue))row.marketValue=Math.round(row.marketValue*100)/100;
+  if(statement) for(const row of values) if(numeric(row.marketValue))row.marketValue=Math.round(row.marketValue/Number(statement)*100)/100*Number(statement);
   const valid = values.filter(row => numeric(row.marketValue));
   const nav = sum(valid,"marketValue");
   const accounted = values.filter(row => numeric(row.totalImpact));
@@ -1883,7 +1962,7 @@ function initTheme() {
   const apply = dark => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     button.setAttribute("aria-pressed", String(dark));
-    by("theme-color").content = dark ? "#10141b" : "#ffffff";
+    by("theme-color").content = dark ? "#000000" : "#ffffff";
   };
   apply(saved === "dark");
   button.addEventListener("click", () => {
@@ -2394,24 +2473,24 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
     return;
   }
   const now = Date.now();
-  const base = state.base;
+  const base = valuationMode.native || state.base;
   const windowDays = navDays(state.navHistory,now,"year");
   const days = navMissingDays(base,windowDays);
   if (!automatic || !days.length) {
     navMessage = automatic ? "" : "开启自动行情后更新历史估值。";
-    return renderNavHistory(base,isDemo);
+    return renderNavHistory(state.base,isDemo);
   }
   const symbols = navPricesNeeded(days,base);
   if (!hasApi && symbols.length) {
     navMessage = "历史估值需要行情接口。";
-    return renderNavHistory(base,isDemo);
+    return renderNavHistory(state.base,isDemo);
   }
   if (!force && now-(navRequestedAt.get(base) ?? 0) < 15*60000) return;
   navBusy = true;
   navRequestedAt.set(base,now);
   const covered = count=>"过去一年估值 "+count+" / "+windowDays.length+" 天";
   navMessage = "正在补齐过去一年 · "+covered(windowDays.length-days.length);
-  renderNavHistory(base,isDemo);
+  renderNavHistory(state.base,isDemo);
   try {
     const failures = [];
     const recentStart = navRangeDates("month",now).from;
@@ -2581,7 +2660,7 @@ function renderNavHistory(base, isDemo) {
   const method = mode==="day" ? "日 K 的开收分别取前一日和当日 06:00 净值，高低取这两个值的范围。浅色标记回算。"
     : mode==="week" ? "周 K 按自然周等宽排列，取该周已有估值的首值、最高值、最低值和末值。浅色标记含回算的周。"
     : "实线按录入或对账重建的持仓估值。虚线按参考持仓回算。缺少行情或汇率的日期留空。";
-  by("nav-history-method").textContent = method+" 账面市值含出入金，优先使用同币种流水估值，重建区间无流水的周末沿用上期。投资回撤请看扣除出入金后的单位净值。";
+  by("nav-history-method").textContent = method+" 账面市值含出入金，优先使用同币种流水估值，重建区间无流水的周末沿用上期。投资回撤按剔除出入金后的历史高点计算。";
   if (!last) {
     navView.plot = null;
     return;
@@ -4430,6 +4509,7 @@ function readPrivateJournal(id=portfolio.journalId) {
 }
 
 function journalGrowth(book,base) {
+  book=monetaryView(book,base);
   if (!book.coverage) return {state:"unconfirmed"};
   const {from,to} = book.coverage;
   const valuations = book.entries.filter(row=>row.kind==="equity" && row.currency===base && row.date>=from && row.date<=to && fnum(row.amount))
@@ -4710,7 +4790,7 @@ function readLedgerRows(list) {
 function renderCashBridge(book) {
   const host=by("cash-bridge");
   if (!host) return;
-  const series=reconciledRiskSeries(book,portfolio.base);
+  const series=riskWindow(reconciledRiskSeries(book,portfolio.base));
   const archive=book.rawLedger ?? [];
   const detail=by("broker-ledger-raw");
   if (detail) {
@@ -4732,10 +4812,11 @@ function renderCashBridge(book) {
   host.hidden=!book.entries.length;
   const ready=series.state==="ready";
   by("flow-content").hidden=!ready;
-  by("flow-status").textContent=realRiskMessage(series);
+  host.hidden=!ready;
+  by("flow-status").textContent=ready ? series.from+" – "+series.to : "";
   if (!ready) return;
   const {base,rows,latest}=series;
-  const cash=book.entries.filter(e=>journalKinds[e.kind]?.external && e.date>series.from && e.date<=series.to);
+  const cash=monetaryView(book,base).entries.filter(e=>journalKinds[e.kind]?.external && e.date>series.from && e.date<=series.to);
   const asBase=e=>e.currency===base?e.amount:e.conversion.amount;
   const sumBy=kind=>cash.filter(e=>e.kind===kind).reduce((s,e)=>s+asBase(e),0);
   const incoming=sumBy("deposit"), outgoing=sumBy("withdrawal"), net=incoming-outgoing;
@@ -4744,7 +4825,8 @@ function renderCashBridge(book) {
     const events=cash.filter(e=>e.date===r.date);
     if (!i || !events.length) return [];
     const prev=rows[i-1].nav, delta=r.nav-prev;
-    const descriptions=events.map(e=>{
+    const descriptions=events.map(entry=>{
+      const e=entry.original??entry;
       const orig=archive.find(a=>a.entryId===e.id);
       const broker=orig?.date ?? e.note?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
       return esc((broker?broker+" · ":"")+e.account+" "+journalKinds[e.kind].label+" "+fmt(e.amount)+" "+e.currency);
@@ -4753,8 +4835,8 @@ function renderCashBridge(book) {
   });
   by("flow-summary").textContent=base+"  ·  期初 "+fmt(rows[0].nav)+"  ＋  入金 "+fmt(incoming)+"  −  出金 "+fmt(outgoing)
     +"  ＋  投资损益（"+plus(pnl)+"）  ＝  期末 "+fmt(latest.nav);
-  by("flow-return").textContent="净入金 "+plus(net)+"  ·  时间加权收益率 "+pctText(latest.value-100)+"  ·  期末回撤 "+pctText(latest.drawdown*100)
-    +"  ·  最大回撤 "+pctText(series.maxDrawdown*100);
+  by("flow-return").textContent="净入金 "+plus(net)+"  ·  时间加权收益率 "+pctText((latest.value/rows[0].value-1)*100)+"  ·  期末回撤 "+pctText(latest.drawdown*100)
+    +"  ·  区间最深回撤 "+pctText(series.maxDrawdown*100);
   by("flow-count").textContent=cash.length+" 笔 · "+moves.length+" 个估值日";
   table("flow-ledger",["估值日","券商日期及原币流水","上期市值","外部净流量","期末市值","市值变化","投资损益","单期收益"],moves.reverse(),"区间内无外部出入金");
 }
@@ -5059,6 +5141,7 @@ const realRiskScope = () => JSON.stringify([portfolio.name,portfolio.base]);
 const realRiskView = {plot:null, selected:null, result:null, settingsKey:null, asOf:null};
 
 function reconciledRiskSeries(book, base) {
+  book=monetaryView(book,base);
   const coverage = book.coverage;
   if (!coverage) return {state:"coverage"};
   const depositStart=book.flowConvention==="depositStartWithdrawalEnd";
@@ -5106,7 +5189,7 @@ function reconciledRiskSeries(book, base) {
   const latest = rows.at(-1);
   const rebuilt=checkpoints.some(row=>row.note?.startsWith("重建估值"));
   const match=checkpoints.at(-1).note?.match(/(?:^|[|] )exposure([A-Z]{3})=(\d+(?:\.\d+)?)$/);
-  const exposureHint=latest.source==="live" ? valuationMode.mark.exposure : match && match[1]===base && Number(match[2])<=latest.nav ? Number(match[2]) : null;
+  const exposureHint=latest.source==="live" ? valuationMode.mark.exposure : match && match[1]===valuationMode.native && Number(match[2])*valuationMode.scale<=latest.nav ? Number(match[2])*valuationMode.scale : null;
   return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,rebuilt,exposureHint,
     equivalentPeak:latest.nav / (1 + latest.drawdown)};
 }
@@ -5157,32 +5240,59 @@ function realRiskCurrency(value) {
   return fnum(value) ? fmt(value) + " " + portfolio.base : "—";
 }
 
-let rrMode="unit";
-const rrFormat=n=>rrMode==="dd"?fmt(n,2)+"%":fmt(n,2);
+let rrMode="unit", rrRange="ledger";
+// Keep the full history for the risk limit and all simulations. Only slice the display.
+function riskWindow(series,now=Date.now()){
+  if(series.state!=="ready" || rrRange==="ledger")return series;
+  const {from,to}=navRangeDates(rrRange,now);
+  const end=series.latest.source==="live" && series.to>to ? series.to : to;
+  const start=series.rows.findIndex(r=>r.date>=from && r.date<=end);
+  if(start<0)return {state:"outside"};
+  const offset=Math.max(0,start-1);
+  const rows=series.rows.slice(offset).filter(r=>r.date<=end);
+  if(rows.length<2)return {state:"outside"};
+  // Opening balance already includes all flows through that date.
+  rows[0]={...rows[0],flow:0};
+  const latest=rows.at(-1);
+  return {...series,rows,from:rows[0].date,to:latest.date,latest,offset,
+    maxDrawdown:rows.reduce((v,r)=>Math.min(v,r.drawdown),0)};
+}
+const rrFormat=n=>rrMode==="unit"?pctText(n):rrMode==="dd"?fmt(n,2)+"%":rrMode==="pnl"?plus(n):fmt(n,2);
 function renderRealRiskChart() {
-  const panel=by("real-risk-series"), result=realRiskView.result;
+  const panel=by("real-risk-series"), result=realRiskView.window;
   if (!panel || panel.hidden || result?.state!=="ready") return;
-  const points=result.rows.map(r=>[navCutoff(r.date),rrMode==="dd"?r.drawdown*100:rrMode==="nav"?r.nav:r.value]);
+  const rows=result.rows, initial=rows[0];
+  let net=0;
+  const points=rows.map(r=>{
+    net+=r.flow;
+    const y=rrMode==="dd"?r.drawdown*100:rrMode==="nav"?r.nav:
+      rrMode==="pnl"?r.nav-initial.nav-net:(r.value/initial.value-1)*100;
+    return [navCutoff(r.date),y];
+  });
   const target=by("real-risk-chart");
   target.setAttribute("aria-label",by("rr-"+rrMode).textContent+"走势，使用左右方向键查看记录");
+  const percent=rrMode==="unit"||rrMode==="dd";
   realRiskView.plot=drawMarketPlot(target,points,{
-    drawdown:rrMode==="dd",axisWidth:rrMode==="nav"?79:60,axisFormat:n=>rrMode==="dd"?fmt(n,1)+"%":fmt(n,rrMode==="nav"?0:1),
+    base:rrMode==="nav"?undefined:0,drawdown:rrMode==="dd",axisWidth:percent?63:84,
+    axisFormat:n=>percent?fmt(n,1)+"%":fmt(n,0),
     axisLabel:r=>navDate(r[0]).slice(5).replace("-","/"),pointLabel:r=>navDate(r[0]),quietCursor:true
   });
   showRealRiskPoint();
 }
 function showRealRiskPoint() {
-  const out=by("real-risk-readout"),result=realRiskView.result;
+  const out=by("real-risk-readout"),result=realRiskView.window;
   if(!realRiskView.plot || result?.state!=="ready")return;
   plotPoint(realRiskView,out,rrFormat);
   const i=Math.min(realRiskView.selected??result.rows.length-1,result.rows.length-1);
   const row=result.rows[i],prev=result.rows[i-1];
   if(!row)return;
   const extra=document.createElement("span");
-  extra.textContent=(rrMode==="nav"?result.base+" · ":"")+"净入金 "+plus(row.flow)+(prev?" · 投资损益 "+plus(row.nav-prev.nav-row.flow):" · 期初")+(rrMode!=="dd"?" · 回撤 "+fmt(row.drawdown*100)+"%":"");
+  extra.textContent=(rrMode==="nav"||rrMode==="pnl"?result.base+" · ":"")+"净入金 "+plus(row.flow)+(prev?" · 投资损益 "+plus(row.nav-prev.nav-row.flow):" · 期初")+(rrMode!=="dd"?" · 回撤 "+fmt(row.drawdown*100)+"%":"");
   if (rrMode==="dd") {
-    const peak=result.rows.slice(0,i+1).findLast(p=>p.drawdown===0);
-    const status=!prev?"期初基准":row.drawdown<0?"相对 "+peak.date:
+    const history=realRiskView.result.rows;
+    const index=(result.offset??0)+i;
+    const peak=history.slice(0,index+1).findLast(p=>p.drawdown===0);
+    const status=row.drawdown<0?"相对 "+peak.date:!prev?"期初高点":
       prev.drawdown<0?"已收复前高":row.value>prev.value?"创历史新高":"与前高持平";
     extra.textContent+=" · "+status;
   }
@@ -5243,7 +5353,7 @@ function renderRealDrawdown(series) {
   const style = depth>=Math.min(stop,limit) ? "drawdown-stop" : depth>=warning ? "drawdown-warning" : "";
   target.innerHTML = '<div class="section-line"><strong>回撤红线</strong><span class="'+(remaining<0?"down":"")+'">'
     +(remaining<0?"超过上限 ":"距上限 ")+esc(performancePp(Math.abs(remaining)))+'</span></div>'
-    +'<div class="real-drawdown-track '+style+'" role="meter" aria-label="实盘回撤占上限比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
+    +'<div class="real-drawdown-track '+style+'" role="meter" aria-label="回撤占上限比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
     +scale(depth).toFixed(2)+'" aria-valuetext="'+esc(performancePercent(depth)+" 回撤，"+limitLabel)+'">'
     +'<span style="width:'+scale(depth)+'%"></span>'+marks.map(value=>'<i aria-hidden="true" style="left:'+scale(value)+'%"></i>').join("")+'</div>'
     +'<ul class="drawdown-thresholds">'+[...thresholds.map(([,label])=>label),limitLabel].map(label=>'<li>'+esc(label)+'</li>').join("")+'</ul>';
@@ -5261,22 +5371,31 @@ function renderRealRisk(book) {
     renderRealBudget();
   }
   if (!status) return;
-  status.textContent = realRiskMessage(series);
+  const visible=riskWindow(series);
+  if(realRiskView.window?.from!==visible.from || realRiskView.window?.to!==visible.to)realRiskView.selected=null;
+  realRiskView.window=visible;
+  const hasWindow=visible.state==="ready";
+  by("rr-range").hidden=!ready;
+  status.textContent=visible.state==="outside" ? "所选区间暂无足够的估值记录，请切换其他区间。" : realRiskMessage(visible);
   by("real-risk-cutoff").textContent = ready ? "截至 " + series.to + " · " + series.base : "";
   by("real-risk-metrics").hidden = !ready;
-  by("real-risk-series").hidden = !ready;
+  by("real-risk-series").hidden = !hasWindow;
   renderRealDrawdown(series);
   if (!ready) {realRiskView.plot=null;return;}
-  const intervalReturn = (series.latest.value / series.rows[0].value - 1) * 100;
+  const intervalReturn=hasWindow ? (visible.latest.value/visible.rows[0].value-1)*100 : null;
+  if(!hasWindow)realRiskView.plot=null;
   realRiskMetrics("real-risk-metrics", [
     ["最新估值",realRiskCurrency(series.latest.nav)],
-    ["净值指数高点",fmt(series.peak.value) + " · " + series.peak.date],
-    ["折算净值高点",realRiskCurrency(series.equivalentPeak)],
+    ["全期收益率高点",pctText((series.peak.value / series.rows[0].value - 1)*100)],
+    ["折算前高市值",realRiskCurrency(series.equivalentPeak)],
     ["最新估算回撤",performancePercent(series.latest.drawdown)+(series.latest.drawdown===0?" · 位于高点":"")],
-    ["历史最大回撤",performancePercent(series.maxDrawdown)],
-    ["时间加权收益率",pctText(intervalReturn),intervalReturn],
+    [rrRange==="ledger"?"历史最大回撤":"区间最深回撤",hasWindow?performancePercent(visible.maxDrawdown):"—"],
+    ["累计收益率",hasWindow?pctText(intervalReturn):"—",intervalReturn],
   ]);
-  renderRealRiskChart();
+  const date=document.createElement("small");
+  date.textContent=series.peak.date;
+  by("real-risk-metrics").querySelectorAll("dd")[1].append(date);
+  if(hasWindow)renderRealRiskChart();
 }
 
 function realBudgetSettings() {
@@ -5289,9 +5408,18 @@ function saveRealBudgetSettings(settings) {
 }
 
 function initRealRisk() {
-  for (const mode of ["unit","dd","nav"]) by("rr-"+mode).addEventListener("click",()=>{
+  const ranges=document.querySelectorAll("[data-rr-range]");
+  for(const option of ranges)option.addEventListener("click",()=>{
+    rrRange=option.dataset.rrRange;
+    for(const el of ranges)el.setAttribute("aria-pressed",String(el===option));
+    realRiskView.selected=null;
+    const book=demo?emptyJournal():readPrivateJournal();
+    renderRealRisk(book);
+    renderCashBridge(book);
+  });
+  for (const mode of ["unit","pnl","dd","nav"]) by("rr-"+mode).addEventListener("click",()=>{
     rrMode=mode;
-    for (const id of ["unit","dd","nav"]) by("rr-"+id).setAttribute("aria-pressed",String(mode===id));
+    for (const id of ["unit","pnl","dd","nav"]) by("rr-"+id).setAttribute("aria-pressed",String(mode===id));
     renderRealRiskChart();
   });
   const panel = by("real-risk-series");
@@ -5311,10 +5439,42 @@ function initRealRisk() {
 // assets/portfolio.js
 "use strict";
 
+// Display currency is a browser preference, independent of imports and trade currencies.
+const displayKey="market-display-currency";
+function displayCurrency(){
+  const code=localRead(displayKey,"USD");
+  return currencyValid(code)?code:"USD";
+}
+function applyDisplayCurrency(code){
+  if(!currencyValid(code))return;
+  portfolio={...portfolio,base:code};
+  by("base-currency").value=code;
+  draw();
+  refreshNavHistory(portfolio,livePortfolio,demo,true);
+  refreshPerformance(true);
+  loadRates();
+}
+// A display change cannot change the denomination of the source journal.
+// Translate its amounts at one common factor. Never write this view back to storage.
+function monetaryView(book,base){
+  const v=valuationMode,source=v.native,scale=v.scale;
+  if(book.displayBase===base || base!==portfolio.base || !source || source===base || !(scale>0))return book;
+  const entries=book.entries.map(e=>{
+    if(e.kind==="equity" && e.currency===source)
+      return {...e,currency:base,amount:e.amount*scale};
+    if(!journalKinds[e.kind]?.external)return e;
+    const original=e.currency===source?e.amount:e.conversion?.currency===source?e.conversion.amount:null;
+    if(!fnum(original))return e;
+    return {...e,original:e,currency:base,amount:original*scale};
+  });
+  return {...book,entries,displayBase:base};
+}
+
 const savedPortfolio = readPortfolioBook();
 let portfolio;
 try { portfolio = savedPortfolio ? normalizePortfolio(savedPortfolio) : blankPortfolio(); }
 catch { portfolio = blankPortfolio(); }
+portfolio.base=displayCurrency();
 const portfolioFxKey = "market-portfolio-fx-cache-v1";
 const portfolioQuoteKey = "market-portfolio-quote-cache-v1";
 const savedFx = localRead(portfolioFxKey,{});
@@ -5413,7 +5573,7 @@ async function writePortfolio(next, restoredHistory = null) {
   }
   const saved = localWrite(storageKeys.portfolio,next);
   if (!saved && cryptoLocalBook(next)) throw new Error("浏览器未允许保存本机组合，请保留组合备份。");
-  portfolio = next;
+  portfolio = {...next,base:displayCurrency()};
   if (cryptoLocalBook(next)) databaseVersion = null;
   demo = false;
   navStorageError = !saved;
@@ -5450,15 +5610,20 @@ function validCloseRecord(m){
     m.positions.every(x=>x && typeof x.account==="string" && typeof x.symbol==="string" && currencyValid(x.currency) && fnum(x.quantity) && fnum(x.price));
 }
 function sameMarkedBook(m,latest){
-  if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==portfolio.base ||
+  if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==latest.currency ||
     m.date!==portfolio.date || Math.abs(m.nav-latest.amount)>.005 || navCutoff(m.date)>Date.now())return false;
   const signature=rows=>JSON.stringify(rows.filter(x=>x.quantity>0).map(x=>JSON.stringify([x.account,x.kind,x.symbol,x.currency,x.quantity,x.price])).sort());
   return signature(m.positions)===signature(portfolio.positions);
 }
 function prepareValuation(){
   const book=demo?emptyJournal():readPrivateJournal();
-  const latest=book.entries.find(r=>r.kind==="equity" && !r.pending && r.currency===portfolio.base && r.date===book.coverage?.to);
+  const marks=book.entries.filter(r=>r.kind==="equity" && !r.pending && r.date===book.coverage?.to);
+  const latest=marks.find(r=>r.currency===portfolio.base)??marks.find(r=>r.currency===book.closingMark?.base)??marks[0];
+  const native=latest?.currency??portfolio.base;
   const m=book.closingMark,required=requiredRates(),now=Date.now(),warn=[];
+  if(native!==portfolio.base)for(const c of [native,portfolio.base]){
+    if(c!=="USD" && !required.includes(c) && !fnum(portfolio.rates[c]?.now))required.push(c);
+  }
   const saved=sameMarkedBook(m,latest) && required.every(c=>m.rates[c]>0) && !Object.keys(portfolio.rates).some(c=>fnum(portfolio.rates[c]?.now));
   const historical=!livePortfolio && portfolio.date;
   const usable=Object.fromEntries(Object.entries(autoRates).filter(([c,r])=>r?.now>0 &&
@@ -5474,7 +5639,8 @@ function prepareValuation(){
   if(livePortfolio&&!demo&&outdated.length)warn.push(outdated.length+" 项报价过期或缺失");
   if(!fixed && !demo && Object.values(portfolio.rates).some(r=>fnum(r.now)))warn.push("手动汇率未验证时间");
   const rates=fixed?Object.fromEntries(Object.entries(m.rates).map(([k,v])=>[k,{now:v,prev:null,date:m.date}])):usable;
-  valuationMode={fixed,rates,warn,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
+  const scale=fxFactor(effectiveRates(rates,portfolio.rates),portfolio.base,native,"now");
+  valuationMode={fixed,rates,warn,native,scale,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
 }
 function activeRates(){return effectiveRates(valuationMode.rates,portfolio.rates)}
 // The current mark belongs to this render, never to the imported journal.
@@ -5482,9 +5648,9 @@ function valuationInfo(report){
   const v=valuationMode;
   const complete=report.nav>0 && report.validCount===report.values.length;
   const live=livePortfolio && !v.fixed && !v.warn.length && !demo && complete;
-  v.mark=live ? {date:navDate(Date.now()),amount:Math.round(report.nav*100)/100,
+  v.mark=live && v.scale>0 ? {date:navDate(Date.now()),amount:Math.round(report.nav/v.scale*100)/100*v.scale,
     exposure:report.nav-cashTotal(report.cashAssets),source:"live"} : null;
-  v.aligned=!!v.mark || (!livePortfolio && v.fixed && complete && Math.abs(report.nav-v.latest.amount)<.011);
+  v.aligned=!!v.mark || (!livePortfolio && v.fixed && complete && Math.abs(report.nav-v.latest.amount*v.scale)<.011*Math.max(1,v.scale));
   const panel=by("mark-status");
   if(!panel)return;
   panel.hidden=demo || !report.values.length || !v.warn.length;
@@ -5494,7 +5660,7 @@ function valuationInfo(report){
 function matchingValuation(report,series){
   return !!(valuationMode.aligned && !demo && series?.state==="ready" &&
     report?.nav>0 && report.validCount===report.values.length &&
-    Math.abs(report.nav-series.latest.nav)<.011 &&
+    Math.abs(report.nav-series.latest.nav)<.011*Math.max(1,valuationMode.scale) &&
     (valuationMode.mark ? series.latest.source==="live" && series.to===valuationMode.mark.date :
       series.to===valuationMode.asOf));
 }
@@ -5506,13 +5672,13 @@ function extendValuations(checkpoints,base){
   if(!mark || !last || base!==portfolio.base || mark.date<last.date)return;
   const history=portfolio.navHistory;
   if(history && last.date<mark.date){
-    const cached=localRead(navPointsKey,{})[base];
+    const cached=localRead(navPointsKey,{})[valuationMode.native];
     const days=new Map();
     for(const p of Array.isArray(cached)?cached:[]){
       if(!p || !(p.date>last.date && p.date<mark.date) || !validNavDate(p.date) || !fnum(p.value) || p.value<=0)continue;
       const snap=navDay(history,p.date);
       if(snap && !snap.estimated && snap.basis===p.basis)
-        days.set(p.date,{date:p.date,amount:Math.round(p.value*100)/100,source:"market"});
+        days.set(p.date,{date:p.date,amount:Math.round(p.value*100)/100*valuationMode.scale,source:"market"});
     }
     checkpoints.push(...[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)));
   }
@@ -5522,7 +5688,7 @@ function extendValuations(checkpoints,base){
 function valuationMeta(){
   const {fixed,warn,aligned,asOf}=valuationMode;
   return {mode:fixed?"statement":livePortfolio?"market":"manual",warnings:warn,aligned,ledgerDate:asOf,
-    estimateDate:valuationMode.mark?.date??null,rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
+    estimateDate:valuationMode.mark?.date??null,returnCurrency:valuationMode.native,displayFactor:valuationMode.scale,rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
 }
 
 function portfolioQuote(row) {
@@ -5539,7 +5705,8 @@ function portfolioRowsNow() {
 }
 
 function analyzePortfolio(positions,rates) {
-  return analyze(positions,portfolio,rates,effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures),valuationMode.fixed);
+  const weights=effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures);
+  return analyze(positions,portfolio,rates,weights,valuationMode.fixed?(valuationMode.scale||1):false);
 }
 
 async function refreshPortfolioQuotes() {
@@ -5661,7 +5828,7 @@ async function openDatabase() {
       const stored = recordNavHoldings(state,state.navHistory ?? portfolio.navHistory ?? migrateNavHistory());
       navStorageError = !localWrite(storageKeys.portfolio,stored);
       if (!demo) {
-        portfolio = stored;
+        portfolio = {...stored,base:displayCurrency()};
         by("base-currency").value = portfolio.base;
         refreshPortfolioQuotes();
       }
@@ -5966,6 +6133,7 @@ function draw() {
       ? report.values.filter(portfolioQuote).length+" 项使用在线报价"
       : portfolio.date ? (valuationMode.fixed?"历史 ":"录入价格日期 ")+portfolio.date : "",
     valuationMode.fixed ? "历史汇率" : (requiredRates().length ? (valuationMode.warn.some(t=>t.includes("汇率过期"))?"等待有效汇率":fxInfo || "正在获取汇率") : ""),
+    valuationMode.native!==portfolio.base && valuationMode.scale>0 ? "历史金额按显示汇率折算，实盘收益率与回撤按 "+valuationMode.native+" 计算" : "",
     persistenceWarning,
   ];
   if (report.validCount < report.values.length) status.push((report.values.length-report.validCount)+" 项缺少价格或汇率，其市值未纳入合计");
@@ -6082,7 +6250,7 @@ const modes = {
   positions:{title:"编辑账户与持仓",fields:positionsFields,prompt:"买卖或入出金后，请更新证券数量及现金余额并保存。每日 06:00（新加坡时间）估值使用当时已保存的持仓。"},
   weights:{title:"ETF 成分权重",fields:weightsFields,prompt:"输入有来源的基金成分权重，例如 SPYM、NVDA、5.09。可只填关心的重叠标的。"},
   scenarios:{title:"压力情景设置",fields:stressFields,prompt:"输入百分比变化。负数表示下跌，外币冲击统一相对显示币种。"},
-  rates:{title:"汇率设置",fields:rateFields,prompt:"以每 1 USD 兑换多少单位该币种录入。留空使用自动数据。前期汇率缺失时无法拆分该币种的汇率贡献。"},
+  rates:{title:"汇率设置",fields:rateFields,prompt:"每 1 USD 可兑换多少单位外币。市值按原币金额 ÷ 原币汇率 × 显示币种汇率计算。手动填写优先，留空使用自动数据。前期汇率缺失时无法拆分该币种的汇率贡献。"},
 };
 const defaultRow = {
   positions:()=>({account:portfolio.positions[0]?.account||"",symbol:"",name:"",kind:"stock",currency:portfolio.base,quantity:"",price:"",previous:"",cost:"",bucket:"equity",role:"",available:true}),
@@ -6378,18 +6546,20 @@ for (const id of ["download-example","editor-example"]) {
 }
 by("exit-demo")?.addEventListener("click",()=>location.reload());
 by("base-currency").innerHTML = currencyOptions(portfolio.base);
-by("base-currency").addEventListener("change",async event=>{
-  const next = {...portfolio,base:event.target.value};
-  if (demo) portfolio = next;
-  else try {await writePortfolio(next);} catch(error) {
-    event.target.value = portfolio.base;
-    persistenceWarning = error.message;
-  }
-  draw();
-  refreshNavHistory(portfolio,livePortfolio,demo);
+by("base-currency").addEventListener("change",event=>{
+  const code=event.target.value;
+  if(!currencyValid(code))return;
+  if(!localWrite(displayKey,code))persistenceWarning="浏览器未允许保存显示偏好。";
+  applyDisplayCurrency(code);
 });
+function syncDisplayPreference(){
+  const code=displayCurrency();
+  if(code!==portfolio.base)applyDisplayCurrency(code);
+}
+window.addEventListener("storage",event=>{if(event.key===displayKey || event.key===null)syncDisplayPreference()});
+window.addEventListener("pageshow",e=>{if(e.persisted)syncDisplayPreference()});
 by("sample-portfolio")?.addEventListener("click",()=>{
-  portfolio = normalizePortfolio(sample);
+  portfolio = {...normalizePortfolio(sample),base:displayCurrency()};
   demo = true;
   orders = [];
   exchanges = [];
@@ -6533,7 +6703,7 @@ window.addEventListener("storage",event=>{
   if (event.key===storageKeys.portfolio && !demo) {
     const fresh = readPortfolioBook();
     if (!fresh) return;
-    try {portfolio = normalizePortfolio(fresh);}
+    try {portfolio = {...normalizePortfolio(fresh),base:displayCurrency()};}
     catch {return;}
     by("base-currency").value = portfolio.base;
     drawOrders();

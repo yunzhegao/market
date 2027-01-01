@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="查看环球指数、股票持仓和跨资产行情">
   <meta name="theme-color" content="#ffffff" id="theme-color">
+  <script src="./assets/display-preferences.js?v=d31dbb66829333"></script>
   <title>环球市场 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=movement-colors-1">
+  <link rel="stylesheet" href="./assets/styles.css?v=432662dbc4d739">
   <link rel="stylesheet" href="./assets/workspace.css?v=simulation-1">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
-  <script defer src="./assets/workspace.js?v=simulation-1"></script>
+  <script defer src="./assets/workspace.js?v=8335c7a6e917fc"></script>
   <script defer src="./assets/daily-observations.js"></script>
   <script defer src="./assets/world-countries.js?v=pacific-seam-1"></script>
   <script defer src="./assets/world-land-dots.js?v=pacific-seam-1"></script>
@@ -40,6 +41,9 @@
         <time id="sync-time" hidden></time>
         <button class="icon-button" id="refresh" type="button" aria-label="刷新数据" title="刷新数据">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.2 5.9M20 5v6h-6"/></svg>
+        </button>
+        <button class="icon-button" id="move-colors" type="button" aria-label="切换为红涨绿跌" title="切换为红涨绿跌">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="next-up" d="M6.6 16V3.5M2.5 7.7l4.1-4.2 4.1 4.2"/><path class="next-down" d="M17.4 8v12.5m-4.1-4.2 4.1 4.2 4.1-4.2"/></svg>
         </button>
         <button class="icon-button" id="theme" type="button" aria-label="夜间模式" aria-pressed="false" title="切换日夜模式">
           <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 14a9 9 0 0 1-11-11 9.1 9.1 0 1 0 11 11Z"/></svg>
@@ -101,8 +105,8 @@
             <div class="world-cross-heading">
               <h3 id="world-fx-title">外汇</h3>
               <div class="segments world-fx-controls" role="group" aria-label="含美元货币对的比较币种">
-                <button type="button" data-fx-reference="USD" aria-pressed="true" aria-controls="world-fx-primary world-fx-pairs">美元</button>
                 <button type="button" data-fx-reference="HKD" aria-pressed="false" aria-controls="world-fx-primary world-fx-pairs">港元</button>
+                <button type="button" data-fx-reference="USD" aria-pressed="true" aria-controls="world-fx-primary world-fx-pairs">美元</button>
               </div>
             </div>
             <div id="world-fx-primary" class="world-fx-column"></div>

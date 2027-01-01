@@ -298,15 +298,8 @@ function focusDrawdown() {
 }
 
 function renderContext() {
-  const {value,price,high,date,rows} = focusDrawdown();
-  let label=percentage(value);
-  if (value===0 && high) {
-    const previousHigh=rollingHigh(rows.filter(r=>r[0]<date),date);
-    if (price>high[1]) label="高于收盘高点";
-    else if (high[0]===date && previousHigh && price>previousHigh[1]) label="收盘新高";
-    else label="位于收盘高点";
-  }
-  highlight("spym-drawdown",label,value);
+  const {value} = focusDrawdown();
+  highlight("spym-drawdown", percentage(value), value);
   for (const size of [50, 200]) {
     const data = state.context["BREADTH" + size];
     const rows = data?.rows || [];
@@ -966,7 +959,7 @@ initTrendSwitches(byId("spym-trend-switches"), mainTrendWindows, renderChart);
 initTrendSwitches(byId("history-trend-switches"), trendWindows, renderChart);
 
 bindPlot(chart, focusChart, showFocusPoint);
-new ResizeObserver(() => renderChart()).observe(chart);
+new ResizeObserver(() => requestAnimationFrame(() => renderChart())).observe(chart);
 
 const theme = byId("theme");
 
@@ -975,7 +968,7 @@ function applyTheme(mode) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   theme.setAttribute("aria-pressed", String(dark));
   theme.title = dark ? "切换到日间模式" : "切换到夜间模式";
-  byId("theme-color").setAttribute("content", dark ? "#10141b" : "#ffffff");
+  byId("theme-color").setAttribute("content", dark ? "#000000" : "#ffffff");
 }
 
 try {

@@ -114,6 +114,7 @@ function readPrivateJournal(id=portfolio.journalId) {
 }
 
 function journalGrowth(book,base) {
+  book=monetaryView(book,base);
   if (!book.coverage) return {state:"unconfirmed"};
   const {from,to} = book.coverage;
   const valuations = book.entries.filter(row=>row.kind==="equity" && row.currency===base && row.date>=from && row.date<=to && fnum(row.amount))

@@ -147,7 +147,7 @@ function initTheme() {
   const apply = dark => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     button.setAttribute("aria-pressed", String(dark));
-    by("theme-color").content = dark ? "#10141b" : "#ffffff";
+    by("theme-color").content = dark ? "#000000" : "#ffffff";
   };
   apply(saved === "dark");
   button.addEventListener("click", () => {

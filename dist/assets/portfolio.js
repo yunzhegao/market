@@ -1,9 +1,41 @@
 "use strict";
 
+// Display currency is a browser preference, independent of imports and trade currencies.
+const displayKey="market-display-currency";
+function displayCurrency(){
+  const code=localRead(displayKey,"USD");
+  return currencyValid(code)?code:"USD";
+}
+function applyDisplayCurrency(code){
+  if(!currencyValid(code))return;
+  portfolio={...portfolio,base:code};
+  by("base-currency").value=code;
+  draw();
+  refreshNavHistory(portfolio,livePortfolio,demo,true);
+  refreshPerformance(true);
+  loadRates();
+}
+// A display change cannot change the denomination of the source journal.
+// Translate its amounts at one common factor. Never write this view back to storage.
+function monetaryView(book,base){
+  const v=valuationMode,source=v.native,scale=v.scale;
+  if(book.displayBase===base || base!==portfolio.base || !source || source===base || !(scale>0))return book;
+  const entries=book.entries.map(e=>{
+    if(e.kind==="equity" && e.currency===source)
+      return {...e,currency:base,amount:e.amount*scale};
+    if(!journalKinds[e.kind]?.external)return e;
+    const original=e.currency===source?e.amount:e.conversion?.currency===source?e.conversion.amount:null;
+    if(!fnum(original))return e;
+    return {...e,original:e,currency:base,amount:original*scale};
+  });
+  return {...book,entries,displayBase:base};
+}
+
 const savedPortfolio = readPortfolioBook();
 let portfolio;
 try { portfolio = savedPortfolio ? normalizePortfolio(savedPortfolio) : blankPortfolio(); }
 catch { portfolio = blankPortfolio(); }
+portfolio.base=displayCurrency();
 const portfolioFxKey = "market-portfolio-fx-cache-v1";
 const portfolioQuoteKey = "market-portfolio-quote-cache-v1";
 const savedFx = localRead(portfolioFxKey,{});
@@ -102,7 +134,7 @@ async function writePortfolio(next, restoredHistory = null) {
   }
   const saved = localWrite(storageKeys.portfolio,next);
   if (!saved && cryptoLocalBook(next)) throw new Error("浏览器未允许保存本机组合，请保留组合备份。");
-  portfolio = next;
+  portfolio = {...next,base:displayCurrency()};
   if (cryptoLocalBook(next)) databaseVersion = null;
   demo = false;
   navStorageError = !saved;
@@ -139,15 +171,20 @@ function validCloseRecord(m){
     m.positions.every(x=>x && typeof x.account==="string" && typeof x.symbol==="string" && currencyValid(x.currency) && fnum(x.quantity) && fnum(x.price));
 }
 function sameMarkedBook(m,latest){
-  if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==portfolio.base ||
+  if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==latest.currency ||
     m.date!==portfolio.date || Math.abs(m.nav-latest.amount)>.005 || navCutoff(m.date)>Date.now())return false;
   const signature=rows=>JSON.stringify(rows.filter(x=>x.quantity>0).map(x=>JSON.stringify([x.account,x.kind,x.symbol,x.currency,x.quantity,x.price])).sort());
   return signature(m.positions)===signature(portfolio.positions);
 }
 function prepareValuation(){
   const book=demo?emptyJournal():readPrivateJournal();
-  const latest=book.entries.find(r=>r.kind==="equity" && !r.pending && r.currency===portfolio.base && r.date===book.coverage?.to);
+  const marks=book.entries.filter(r=>r.kind==="equity" && !r.pending && r.date===book.coverage?.to);
+  const latest=marks.find(r=>r.currency===portfolio.base)??marks.find(r=>r.currency===book.closingMark?.base)??marks[0];
+  const native=latest?.currency??portfolio.base;
   const m=book.closingMark,required=requiredRates(),now=Date.now(),warn=[];
+  if(native!==portfolio.base)for(const c of [native,portfolio.base]){
+    if(c!=="USD" && !required.includes(c) && !fnum(portfolio.rates[c]?.now))required.push(c);
+  }
   const saved=sameMarkedBook(m,latest) && required.every(c=>m.rates[c]>0) && !Object.keys(portfolio.rates).some(c=>fnum(portfolio.rates[c]?.now));
   const historical=!livePortfolio && portfolio.date;
   const usable=Object.fromEntries(Object.entries(autoRates).filter(([c,r])=>r?.now>0 &&
@@ -163,7 +200,8 @@ function prepareValuation(){
   if(livePortfolio&&!demo&&outdated.length)warn.push(outdated.length+" 项报价过期或缺失");
   if(!fixed && !demo && Object.values(portfolio.rates).some(r=>fnum(r.now)))warn.push("手动汇率未验证时间");
   const rates=fixed?Object.fromEntries(Object.entries(m.rates).map(([k,v])=>[k,{now:v,prev:null,date:m.date}])):usable;
-  valuationMode={fixed,rates,warn,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
+  const scale=fxFactor(effectiveRates(rates,portfolio.rates),portfolio.base,native,"now");
+  valuationMode={fixed,rates,warn,native,scale,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
 }
 function activeRates(){return effectiveRates(valuationMode.rates,portfolio.rates)}
 // The current mark belongs to this render, never to the imported journal.
@@ -171,9 +209,9 @@ function valuationInfo(report){
   const v=valuationMode;
   const complete=report.nav>0 && report.validCount===report.values.length;
   const live=livePortfolio && !v.fixed && !v.warn.length && !demo && complete;
-  v.mark=live ? {date:navDate(Date.now()),amount:Math.round(report.nav*100)/100,
+  v.mark=live && v.scale>0 ? {date:navDate(Date.now()),amount:Math.round(report.nav/v.scale*100)/100*v.scale,
     exposure:report.nav-cashTotal(report.cashAssets),source:"live"} : null;
-  v.aligned=!!v.mark || (!livePortfolio && v.fixed && complete && Math.abs(report.nav-v.latest.amount)<.011);
+  v.aligned=!!v.mark || (!livePortfolio && v.fixed && complete && Math.abs(report.nav-v.latest.amount*v.scale)<.011*Math.max(1,v.scale));
   const panel=by("mark-status");
   if(!panel)return;
   panel.hidden=demo || !report.values.length || !v.warn.length;
@@ -183,7 +221,7 @@ function valuationInfo(report){
 function matchingValuation(report,series){
   return !!(valuationMode.aligned && !demo && series?.state==="ready" &&
     report?.nav>0 && report.validCount===report.values.length &&
-    Math.abs(report.nav-series.latest.nav)<.011 &&
+    Math.abs(report.nav-series.latest.nav)<.011*Math.max(1,valuationMode.scale) &&
     (valuationMode.mark ? series.latest.source==="live" && series.to===valuationMode.mark.date :
       series.to===valuationMode.asOf));
 }
@@ -195,13 +233,13 @@ function extendValuations(checkpoints,base){
   if(!mark || !last || base!==portfolio.base || mark.date<last.date)return;
   const history=portfolio.navHistory;
   if(history && last.date<mark.date){
-    const cached=localRead(navPointsKey,{})[base];
+    const cached=localRead(navPointsKey,{})[valuationMode.native];
     const days=new Map();
     for(const p of Array.isArray(cached)?cached:[]){
       if(!p || !(p.date>last.date && p.date<mark.date) || !validNavDate(p.date) || !fnum(p.value) || p.value<=0)continue;
       const snap=navDay(history,p.date);
       if(snap && !snap.estimated && snap.basis===p.basis)
-        days.set(p.date,{date:p.date,amount:Math.round(p.value*100)/100,source:"market"});
+        days.set(p.date,{date:p.date,amount:Math.round(p.value*100)/100*valuationMode.scale,source:"market"});
     }
     checkpoints.push(...[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)));
   }
@@ -211,7 +249,7 @@ function extendValuations(checkpoints,base){
 function valuationMeta(){
   const {fixed,warn,aligned,asOf}=valuationMode;
   return {mode:fixed?"statement":livePortfolio?"market":"manual",warnings:warn,aligned,ledgerDate:asOf,
-    estimateDate:valuationMode.mark?.date??null,rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
+    estimateDate:valuationMode.mark?.date??null,returnCurrency:valuationMode.native,displayFactor:valuationMode.scale,rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
 }
 
 function portfolioQuote(row) {
@@ -228,7 +266,8 @@ function portfolioRowsNow() {
 }
 
 function analyzePortfolio(positions,rates) {
-  return analyze(positions,portfolio,rates,effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures),valuationMode.fixed);
+  const weights=effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures);
+  return analyze(positions,portfolio,rates,weights,valuationMode.fixed?(valuationMode.scale||1):false);
 }
 
 async function refreshPortfolioQuotes() {
@@ -350,7 +389,7 @@ async function openDatabase() {
       const stored = recordNavHoldings(state,state.navHistory ?? portfolio.navHistory ?? migrateNavHistory());
       navStorageError = !localWrite(storageKeys.portfolio,stored);
       if (!demo) {
-        portfolio = stored;
+        portfolio = {...stored,base:displayCurrency()};
         by("base-currency").value = portfolio.base;
         refreshPortfolioQuotes();
       }
@@ -638,6 +677,7 @@ function draw() {
       ? report.values.filter(portfolioQuote).length+" 项使用在线报价"
       : portfolio.date ? (valuationMode.fixed?"历史 ":"录入价格日期 ")+portfolio.date : "",
     valuationMode.fixed ? "历史汇率" : (requiredRates().length ? (valuationMode.warn.some(t=>t.includes("汇率过期"))?"等待有效汇率":fxInfo || "正在获取汇率") : ""),
+    valuationMode.native!==portfolio.base && valuationMode.scale>0 ? "历史金额按显示汇率折算，实盘收益率与回撤按 "+valuationMode.native+" 计算" : "",
     persistenceWarning,
   ];
   if (report.validCount < report.values.length) status.push((report.values.length-report.validCount)+" 项缺少价格或汇率，其市值未纳入合计");
@@ -756,7 +796,7 @@ const modes = {
   positions:{title:"编辑账户与持仓",fields:positionsFields,prompt:"买卖或入出金后，请更新证券数量及现金余额并保存。每日 06:00（新加坡时间）估值使用当时已保存的持仓。"},
   weights:{title:"ETF 成分权重",fields:weightsFields,prompt:"输入有来源的基金成分权重，例如 SPYM、NVDA、5.09。可只填关心的重叠标的。"},
   scenarios:{title:"压力情景设置",fields:stressFields,prompt:"输入百分比变化。负数表示下跌，外币冲击统一相对显示币种。"},
-  rates:{title:"汇率设置",fields:rateFields,prompt:"以每 1 USD 兑换多少单位该币种录入。留空使用自动数据。前期汇率缺失时无法拆分该币种的汇率贡献。"},
+  rates:{title:"汇率设置",fields:rateFields,prompt:"每 1 USD 可兑换多少单位外币。市值按原币金额 ÷ 原币汇率 × 显示币种汇率计算。手动填写优先，留空使用自动数据。前期汇率缺失时无法拆分该币种的汇率贡献。"},
 };
 const defaultRow = {
   positions:()=>({account:portfolio.positions[0]?.account||"",symbol:"",name:"",kind:"stock",currency:portfolio.base,quantity:"",price:"",previous:"",cost:"",bucket:"equity",role:"",available:true}),
@@ -1050,18 +1090,20 @@ for (const id of ["download-example","editor-example"]) {
 }
 by("exit-demo")?.addEventListener("click",()=>location.reload());
 by("base-currency").innerHTML = currencyOptions(portfolio.base);
-by("base-currency").addEventListener("change",async event=>{
-  const next = {...portfolio,base:event.target.value};
-  if (demo) portfolio = next;
-  else try {await writePortfolio(next);} catch(error) {
-    event.target.value = portfolio.base;
-    persistenceWarning = error.message;
-  }
-  draw();
-  refreshNavHistory(portfolio,livePortfolio,demo);
+by("base-currency").addEventListener("change",event=>{
+  const code=event.target.value;
+  if(!currencyValid(code))return;
+  if(!localWrite(displayKey,code))persistenceWarning="浏览器未允许保存显示偏好。";
+  applyDisplayCurrency(code);
 });
+function syncDisplayPreference(){
+  const code=displayCurrency();
+  if(code!==portfolio.base)applyDisplayCurrency(code);
+}
+window.addEventListener("storage",event=>{if(event.key===displayKey || event.key===null)syncDisplayPreference()});
+window.addEventListener("pageshow",e=>{if(e.persisted)syncDisplayPreference()});
 by("sample-portfolio")?.addEventListener("click",()=>{
-  portfolio = normalizePortfolio(sample);
+  portfolio = {...normalizePortfolio(sample),base:displayCurrency()};
   demo = true;
   orders = [];
   exchanges = [];
@@ -1203,7 +1245,7 @@ window.addEventListener("storage",event=>{
   if (event.key===storageKeys.portfolio && !demo) {
     const fresh = readPortfolioBook();
     if (!fresh) return;
-    try {portfolio = normalizePortfolio(fresh);}
+    try {portfolio = {...normalizePortfolio(fresh),base:displayCurrency()};}
     catch {return;}
     by("base-currency").value = portfolio.base;
     drawOrders();

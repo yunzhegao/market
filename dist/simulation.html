@@ -5,26 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="换仓、目标持仓、加仓预算、压力测试与跨币种资金核对">
   <meta name="theme-color" content="#ffffff" id="theme-color">
+  <script src="./assets/display-preferences.js?v=d31dbb66829333"></script>
   <title>配置模拟 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/styles.css?v=grid-3">
+  <link rel="stylesheet" href="./assets/styles.css?v=432662dbc4d739">
   <link rel="stylesheet" href="./assets/workspace.css?v=8c3679f70fe47c">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=dcbe34096553d3"></script>
-  <script defer src="./assets/portfolio-model.js?v=a6eae504542f5f"></script>
-  <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
+  <script defer src="./assets/portfolio-model.js?v=1b145175ee8ef5"></script>
+  <script defer src="./assets/workspace.js?v=8335c7a6e917fc"></script>
   <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
-  <script defer src="./assets/portfolio-nav.js?v=b62a09087e01cf"></script>
+  <script defer src="./assets/portfolio-nav.js?v=75f2abd1c95349"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
   <script defer src="./assets/portfolio-performance.js?v=6f93f597870b68"></script>
   <script defer src="./assets/portfolio-analysis.js?v=48258c88f9ddee"></script>
-  <script defer src="./assets/portfolio-journal.js?v=a5bc862b91a834"></script>
+  <script defer src="./assets/portfolio-journal.js?v=7d91646b5156a2"></script>
   <script defer src="./assets/portfolio-targets.js?v=14573e48a90cc1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=879b442c159d9b"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=bbb121bedf8b72"></script>
   <script defer src="./assets/portfolio-simulation.js?v=2c4c95925b658c"></script>
-  <script defer src="./assets/portfolio.js?v=e838abb8172fb2"></script>
+  <script defer src="./assets/portfolio.js?v=1a976b5554f391"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 <style>
 #mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -54,6 +55,9 @@
         <time id="sync-time" hidden></time>
         <button class="icon-button" id="refresh" type="button" aria-label="刷新数据" title="刷新数据">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.2 5.9M20 5v6h-6"/></svg>
+        </button>
+        <button class="icon-button" id="move-colors" type="button" aria-label="切换为红涨绿跌" title="切换为红涨绿跌">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="next-up" d="M6.6 16V3.5M2.5 7.7l4.1-4.2 4.1 4.2"/><path class="next-down" d="M17.4 8v12.5m-4.1-4.2 4.1 4.2 4.1-4.2"/></svg>
         </button>
         <button class="icon-button" id="theme" type="button" aria-label="夜间模式" aria-pressed="false" title="切换日夜模式">
           <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 14a9 9 0 0 1-11-11 9.1 9.1 0 1 0 11 11Z"/></svg>

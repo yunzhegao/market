@@ -24,7 +24,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #10141b;
+  --page: #000000;
   --ink: #eef3fb;
   --muted: #a8b3c4;
   --line: #303949;
@@ -420,3 +420,22 @@ dialog::backdrop {background:#15213265}
 .quote-unit {margin-inline-start:.3rem;color:var(--muted);font-size:.42em;font-weight:550}
 .signal-bench .cross-rows {grid-template-columns:minmax(0,1fr)}
 .signal-bench .cross-name {white-space:normal;text-align:left}
+
+:root {--market-red:#dc2626;--market-green:#15803d;--up:var(--market-green);--down:var(--market-red)}
+:root[data-theme="dark"] {--market-green:#42d87c;--market-red:#ff6868;background:#000000}
+:root[data-moves="red-up"] {--up:var(--market-red);--down:var(--market-green)}
+#move-colors svg {width:20px;height:20px;stroke-width:2.35}
+#move-colors .next-up {stroke:var(--down)}
+#move-colors .next-down {stroke:var(--up)}
+/* Keep warnings, valuation errors and correlations independent of price moves. */
+:root .work-error,:root .chip[data-tone="alert"],.concentration-grid small.down,#real-budget-status.down,#real-drawdown .down {color:var(--market-red)}
+.chip[data-tone="calm"] {color:var(--market-green)}
+.real-drawdown-track.drawdown-stop span {background:var(--market-red)}
+.risk-matrix .correlation-negative {--correlation-color:var(--market-red)}
+.correlation-legend i:first-of-type {background:linear-gradient(90deg,color-mix(in srgb,var(--market-red) 84%,var(--page)),var(--page))}
+.crypto-matrix td[data-correlation="negative"] {background:color-mix(in srgb,var(--market-red) var(--strength),transparent)}
+@media(max-width:520px){
+ .header-inner .header-tools {width:100%;gap:.32rem;flex-wrap:nowrap}
+ .header-tools time {flex:1;min-width:0;white-space:normal;font-size:.68rem;line-height:1.24}
+ .header-tools .site-home {margin-right:auto}
+}

@@ -5,6 +5,7 @@ const realRiskScope = () => JSON.stringify([portfolio.name,portfolio.base]);
 const realRiskView = {plot:null, selected:null, result:null, settingsKey:null, asOf:null};
 
 function reconciledRiskSeries(book, base) {
+  book=monetaryView(book,base);
   const coverage = book.coverage;
   if (!coverage) return {state:"coverage"};
   const depositStart=book.flowConvention==="depositStartWithdrawalEnd";
@@ -51,7 +52,7 @@ function reconciledRiskSeries(book, base) {
   }
   const latest = rows.at(-1);
   const match=checkpoints.at(-1).note?.match(/(?:^|[|] )exposure([A-Z]{3})=(\d+(?:\.\d+)?)$/);
-  const exposureHint=latest.source==="live" ? valuationMode.mark.exposure : match && match[1]===base && Number(match[2])<=latest.nav ? Number(match[2]) : null;
+  const exposureHint=latest.source==="live" ? valuationMode.mark.exposure : match && match[1]===valuationMode.native && Number(match[2])*valuationMode.scale<=latest.nav ? Number(match[2])*valuationMode.scale : null;
   return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,exposureHint,
     equivalentPeak:latest.nav / (1 + latest.drawdown)};
 }
