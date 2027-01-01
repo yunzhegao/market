@@ -12,20 +12,27 @@
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=dcbe34096553d3"></script>
-  <script defer src="./assets/portfolio-model.js?v=667769c985700e"></script>
+  <script defer src="./assets/portfolio-model.js?v=a6eae504542f5f"></script>
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
   <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
-  <script defer src="./assets/portfolio-nav.js?v=2c9d9c61835639"></script>
+  <script defer src="./assets/portfolio-nav.js?v=d09cda352227a3"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
-  <script defer src="./assets/portfolio-performance.js?v=c880397f15efad"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=3ea328b3e99ddc"></script>
-  <script defer src="./assets/portfolio-journal.js?v=2421cd966d4b2f"></script>
-  <script defer src="./assets/portfolio-targets.js?v=11498c0d8859ef"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=ab6ba3f9fe9d07"></script>
-  <script defer src="./assets/portfolio-simulation.js?v=faa0ccf2431443"></script>
-  <script defer src="./assets/portfolio.js?v=527bf07031ee66"></script>
+  <script defer src="./assets/portfolio-performance.js?v=6f93f597870b68"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=016043cf10cd98"></script>
+  <script defer src="./assets/portfolio-journal.js?v=3a74603821e1dd"></script>
+  <script defer src="./assets/portfolio-targets.js?v=14573e48a90cc1"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=0a5ba87c80a6e0"></script>
+  <script defer src="./assets/portfolio-simulation.js?v=0ea593ced2e370"></script>
+  <script defer src="./assets/portfolio.js?v=6972439c389d47"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
+<style>
+#mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#mark-status[data-warn="true"]{border-color:#d18c20;background:rgba(209,140,32,.09)}
+.method-tag{display:inline-block;font-size:.76rem;line-height:1.5;vertical-align:.13em;padding:.04rem .46rem;border-radius:.35rem;margin-right:.52rem;font-weight:650;white-space:nowrap}
+.method-tag.live{color:#087854;background:#e1f5eb}.method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
+.basis-caption{font-size:.84rem;line-height:1.6;margin:.2rem 0 .5rem;color:var(--muted);overflow-wrap:anywhere}
+</style>
 </head>
 <body>
   <a class="skip" href="#main">跳到内容</a>
@@ -69,6 +76,7 @@
     </div>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
+    <p id="mark-status" role="status" hidden></p>
     <p id="simulation-plan-status" class="work-note" role="status"></p>
     <section id="portfolio-empty" class="panel empty-portfolio" hidden>
       <h2>导入或录入持仓后开始模拟</h2>
@@ -125,16 +133,16 @@
         <p class="work-note" id="simulation-allocation-note"></p>
       </section>
       <section class="panel work-panel decision-budget decision-risk-budget" aria-labelledby="real-budget-title">
-        <div class="section-line"><h2 id="real-budget-title">动态加仓风险预算</h2><span id="real-budget-date"></span></div>
+        <div class="section-line"><h2 id="real-budget-title"><span class="method-tag stress">压力测试</span>加仓风险预算</h2><span id="real-budget-date"></span></div>
         <div class="decision-budget-grid">
           <div class="decision-budget-controls">
-            <label>最大回撤目标 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" value="15"></label>
+            <label>实盘回撤上限 % <input id="real-budget-limit" type="number" min="0.1" max="99.9" step="any" value="15"></label>
             <label>拟新增股票仓位 <output id="real-budget-add-value"></output>
               <input id="real-budget-add" type="range" min="0" max="10000" step="10" value="0"></label>
             <label>非现金资产下跌幅度 <output id="real-budget-shock-value"></output>
               <input id="real-budget-shock" type="range" min="5" max="25" step="1" value="10"></label>
             <details class="work-method"><summary>已核对日敞口</summary>
-              <p class="work-note">使用核对日的非现金市值，可单独估算当日压力模型上限。</p>
+              <p class="work-note">仅用于基准日的假设冲击。手动填入前请核对日期与敞口。</p>
               <label>非现金敞口 <input id="real-budget-exposure" type="number" min="0" step="any" placeholder="填写该核对日金额"></label>
             </details>
             <details class="work-method"><summary>账户资金与集中度约束</summary>
@@ -151,7 +159,7 @@
           <div>
             <dl class="risk-overview horizontal-metrics" id="real-budget-metrics" aria-live="polite"></dl>
             <p class="work-note" id="real-budget-status" role="status"></p>
-            <p class="work-note">压力模型假设现金和现金替代稳定。</p>
+            <p class="work-note">情景损益按估值计算，假设现金和现金替代稳定。累计回撤只使用同一估值日的持仓和汇率。</p>
           </div>
         </div>
       </section>
@@ -176,7 +184,7 @@
         <div class="work-table-wrap"><table class="work-table" id="simulation-table"></table></div>
       </section>
       <section class="panel work-panel decision-stress" aria-labelledby="stress-title">
-        <div class="section-line"><h2 id="stress-title">压力测试</h2><a class="text-button" id="open-joint-stress" href="#joint-stress">联合情景</a></div>
+        <div class="section-line"><h2 id="stress-title"><span class="method-tag stress">压力测试</span>单次冲击与情景回撤</h2><a class="text-button" id="open-joint-stress" href="#joint-stress">联合情景</a></div>
         <div id="simulation-stress-chart" aria-label="主要压力情景损益前后对比"></div>
         <p class="work-note" id="simulation-stress-basis"></p>
         <div class="work-table-wrap"><table class="work-table" id="simulation-stress-table" aria-label="压力情景损益与累计回撤"></table></div>
@@ -187,7 +195,7 @@
         <div class="work-table-wrap"><table class="work-table" id="simulation-concentration-detail"></table></div>
         <div class="work-table-wrap"><table class="work-table" id="simulation-allocation-table"></table></div>
             <details class="work-method" id="simulation-risk" hidden>
-              <summary>换仓前后历史风险</summary>
+              <summary>历史模拟 · 换仓前后风险</summary>
               <p class="work-note">用操作前、后的参考市值权重回测整个组合，每期恢复各自目标权重，采用风险区间内双方共同有行情的连续日期。成交价格、费用和现金变化计入换仓后的起始权重。</p>
               <p class="work-note" id="simulation-risk-status" role="status"></p>
               <div class="work-table-wrap"><table class="work-table" id="simulation-risk-table"></table></div>

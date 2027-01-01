@@ -135,6 +135,7 @@ function drawAllocation() {
   const all = {scope:"all",name:"",values:allocationReport.values};
   const accounts = new Map();
   for (const row of all.values) {
+    if (!(row.quantity>0) || (by("allocation-exclude-cash").checked && cashClass(row))) continue;
     if (!accounts.has(row.account)) accounts.set(row.account,{scope:"account:"+row.account,name:row.account,values:[]});
     accounts.get(row.account).values.push(row);
   }
@@ -155,8 +156,8 @@ function drawAllocation() {
     renderAllocationPanel(panel,data,compare);
     return panel;
   }));
-  by("allocation-note").textContent = "内圈为分类，外圈为持仓。涨跌和变动贡献按 "+allocationCurrency+" 计算，排除现金和 BOXX。"
-    +(by("allocation-exclude-cash").checked?" 已排除账面现金及现金替代。":"");
+  by("allocation-note").textContent = "内圈为分类，外圈为持仓。涨跌和变动贡献按 "+allocationCurrency+" 计算。"
+    +(by("allocation-exclude-cash").checked?" 已排除现金及现金替代，隐藏没有其他持仓的账户。":"");
 }
 
 function renderAllocation(report,currency) {

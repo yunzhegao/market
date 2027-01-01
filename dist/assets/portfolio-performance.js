@@ -40,7 +40,7 @@ let performanceLastMessage = "";
 
 const performanceRiskMetrics = [
   ["volatility","年化波动率",true,"每日收益的样本标准差乘以 √252。数值越高，收益起伏越大。"],
-  ["maximum","最大回撤",true,"区间内从累计收益高点到后续低点的最大跌幅。"],
+  ["maximum","模拟最大回撤",true,"区间内从累计收益高点到后续低点的最大跌幅。"],
   ["sharpe","夏普比率",false,"每期超额收益的均值除以其样本标准差，再乘以 √252。用当前显示币种的年化无风险率按实际日数折算。"],
   ["sortino","索提诺比率",false,"每期平均超额收益除以相对最低目标收益的下行偏差，再乘以 √252。最低目标沿用同币种无风险率。"],
   ["beta","Beta",false,"组合和所选基准每日收益的协方差，除以基准收益方差。1 表示对基准的平均敏感度为一倍。"],
@@ -63,10 +63,8 @@ const performanceScope = () => analysisPreferences.account ?? null;
 const performanceReference = () => Object.hasOwn(performanceBenchmarks,analysisPreferences.benchmark) ? analysisPreferences.benchmark : "spyMix";
 
 function performanceAccounts(state) {
-  const names = new Set(state.positions.map(row=>row.account));
-  for (const snapshot of state.navHistory?.snapshots ?? []) {
-    for (const row of snapshot.accounts ?? []) names.add(row.account);
-  }
+  // The combined series always uses the full historical schedule, including closed accounts.
+  const names = new Set(state.positions.filter(row=>row.quantity>0 && row.kind!=="cash").map(row=>row.account));
   return [...names].sort((a,b)=>a.localeCompare(b,"zh-CN"));
 }
 
@@ -249,10 +247,10 @@ function renderPerformanceAccounts(accounts,from,to,base) {
   const end = ready.map(row=>row.result.rows.at(-1).date).sort()[0];
   const comparable = ready.length>=2 && start<end;
   by("performance-account-data").hidden = !comparable;
-  by("performance-account-status").textContent = comparable ? start+" – "+end+" · "+base+" · 各账户使用同一有效区间。"
+  by("performance-account-status").textContent = comparable ? start+" – "+end+" · "+base+" · 仅对比当前有证券或其他非现金持仓的账户，历史总计包含已清仓账户。"
     : "至少两个账户需要有重合的有效估值区间。";
   if (!comparable) return;
-  table("performance-account-table",["账户","区间收益","最大回撤","年化波动率","持仓依据"],data.map(({name,result})=>{
+  table("performance-account-table",["账户","模拟收益","模拟最大回撤","年化波动率","持仓依据"],data.map(({name,result})=>{
     const rows = result.rows.filter(row=>row.date>=start && row.date<=end);
     if (rows.length<2) return [td(esc(name)),td("—"),td("—"),td("—"),td("缺少有效区间")];
     const change = rows.at(-1).value/rows[0].value-1;
@@ -271,7 +269,7 @@ function renderPerformanceAttribution(result,drawdown,benchmark,base) {
   if (available) {
     const peak = rows[drawdown.start].date, trough = rows[drawdown.trough].date;
     const recovery = drawdown.recovery>=0 ? rows[drawdown.recovery].date : null;
-    summary.push("最大回撤 "+performancePercent(drawdown.decline)+"（"+peak+" → "+trough+"，"+performanceDaysBetween(peak,trough)+" 天）");
+    summary.push("模拟最大回撤 "+performancePercent(drawdown.decline)+"（"+peak+" → "+trough+"，"+performanceDaysBetween(peak,trough)+" 天）");
     summary.push(recovery ? "已于 "+recovery+" 恢复（共 "+performanceDaysBetween(peak,recovery)+" 天）"
       : "尚未恢复（"+performanceDaysBetween(peak,last.date)+" 天）· 已收复 "+performancePercent(drawdown.progress));
   } else summary.push("此区间未出现回撤");

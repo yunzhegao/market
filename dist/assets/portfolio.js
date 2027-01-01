@@ -114,10 +114,106 @@ async function writePortfolio(next, restoredHistory = null) {
   }
 }
 
+// Keep ledger marks, tradable quotes and simulations on explicit valuation bases.
+const fxMaxAge = 72*3600000;
+let valuationMode = {fixed:false,rates:{},warn:[],aligned:false,asOf:null};
+function fxDateTime(rate) {
+  if (fnum(rate?.time)) return rate.time;
+  return rate?.date && validNavDate(rate.date) ? Date.parse(rate.date+"T00:00:00Z") : NaN;
+}
+function timelyMark(t,now=Date.now()){
+  return fnum(t) && t>0 && now-t<=fxMaxAge && t<=now+300000;
+}
+function requiredRates(){
+  const set=new Set();
+  for (const p of portfolio.positions) if(p.quantity>0 && p.currency!==portfolio.base){
+    set.add(p.currency);set.add(portfolio.base);
+  }
+  set.delete("USD");
+  return [...set].filter(c=>!fnum(portfolio.rates[c]?.now));
+}
+function validCloseRecord(m){
+  return m && validNavDate(m.date) && currencyValid(m.base) && fnum(m.nav) && m.nav>0 &&
+    m.rates && Object.entries(m.rates).every(([c,v])=>currencyValid(c)&&fnum(v)&&v>0) &&
+    Array.isArray(m.positions) && m.positions.length<=400 &&
+    m.positions.every(x=>x && typeof x.account==="string" && typeof x.symbol==="string" && currencyValid(x.currency) && fnum(x.quantity) && fnum(x.price));
+}
+function sameMarkedBook(m,latest){
+  if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==portfolio.base ||
+    m.date!==portfolio.date || Math.abs(m.nav-latest.amount)>.005 || navCutoff(m.date)>Date.now())return false;
+  const signature=rows=>JSON.stringify(rows.filter(x=>x.quantity>0).map(x=>JSON.stringify([x.account,x.kind,x.symbol,x.currency,x.quantity,x.price])).sort());
+  return signature(m.positions)===signature(portfolio.positions);
+}
+function prepareValuation(){
+  const book=demo?emptyJournal():readPrivateJournal();
+  const latest=book.entries.find(r=>r.kind==="equity" && !r.pending && r.currency===portfolio.base && r.date===book.coverage?.to);
+  const m=book.closingMark,required=requiredRates(),now=Date.now(),warn=[];
+  const saved=sameMarkedBook(m,latest) && required.every(c=>m.rates[c]>0) && !Object.keys(portfolio.rates).some(c=>fnum(portfolio.rates[c]?.now));
+  const historical=!livePortfolio && portfolio.date;
+  const usable=Object.fromEntries(Object.entries(autoRates).filter(([c,r])=>r?.now>0 &&
+    (historical ? r.date===portfolio.date : timelyMark(fxDateTime(r),now))));
+  const missing=required.filter(c=>!usable[c]);
+  const stocks=portfolio.positions.filter(x=>x.quantity>0&&x.kind!=="cash");
+  const outdated=stocks.filter(x=>{
+    const q=portfolioQuotes[x.symbol];
+    return !q || q.currency!==x.currency || !(q.price>0) || !timelyMark(q.time,now);
+  });
+  const fixed=!!saved && (!livePortfolio || missing.length>0 || outdated.length>0);
+  if(missing.length && !demo && (!fixed||livePortfolio))warn.push(missing.join("、")+" 汇率过期或缺失");
+  if(livePortfolio&&!demo&&outdated.length)warn.push(outdated.length+" 项报价过期或缺失");
+  if(!fixed && !demo && Object.values(portfolio.rates).some(r=>fnum(r.now)))warn.push("手动汇率未验证时间");
+  const rates=fixed?Object.fromEntries(Object.entries(m.rates).map(([k,v])=>[k,{now:v,prev:null,date:m.date}])):usable;
+  valuationMode={fixed,rates,warn,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
+}
+function activeRates(){return effectiveRates(valuationMode.rates,portfolio.rates)}
+function matchingValuation(report,series){
+  if(!report || report.validCount!==report.values.length || !(report.nav>0) || series?.state!=="ready" || demo)return false;
+  if(series.to!==valuationMode.asOf || navCutoff(series.to)>Date.now() || Math.abs(report.nav-series.latest.nav)>.0100001)return false;
+  if(valuationMode.fixed)return true;
+  if(valuationMode.warn.length)return false;
+  const cutoff=navCutoff(series.to),fits=t=>fnum(t)&&t<=cutoff&&t>cutoff-navDayMs;
+  if(!requiredRates().every(c=>fits(valuationMode.rates[c]?.time)))return false;
+  return report.values.every(r=>r.kind==="cash" || (livePortfolio?fits(portfolioQuote(r)?.time):portfolio.date===series.to));
+}
+function valuationInfo(report){
+  const v=valuationMode,latest=v.latest;
+  v.aligned=!!latest && matchingValuation(report,{state:"ready",to:latest.date,latest:{nav:latest.amount}});
+  const panel=by("mark-status");
+  if(!panel)return;
+  panel.hidden=demo||!report.values.length;
+  if(panel.hidden)return;
+  const bits=[],complete=report.validCount===report.values.length;
+  if(v.fixed){
+    bits.push((livePortfolio?"已回退到":"采用")+"对账日价格与汇率");
+  }else if(!complete)bits.push("仅合计可计价持仓");
+  else if(v.warn.length)bits.push("估值仅供参考");
+  else bits.push(livePortfolio?"行情估值":"录入估值");
+  if(!v.fixed && requiredRates().length){
+    for(const c of requiredRates()){
+      const row=v.rates[c],t=fxDateTime(row);
+      if(fnum(t))bits.push(c+" 汇率 "+(row.date||timeAt(t)+" 新加坡"));
+    }
+  }
+  if(latest){
+    bits.push("账本 "+latest.date+" 06:00 新加坡 · "+fmt(latest.amount)+" "+portfolio.base);
+    if(!v.aligned)bits.push("估值时点或金额未对齐，行情冲击不叠加实盘回撤"+(complete?" · 市值差 "+plus(report.nav-latest.amount)+" "+portfolio.base:""));
+    else bits.push("与账本对齐");
+  }else bits.push("暂无同币种账本基准");
+  if(v.warn.length)bits.push(v.warn.join("，"));
+  if(v.saved && livePortfolio && !v.fixed && !v.aligned)bits.push("关闭自动行情可查看对账日");
+  panel.dataset.warn=String(!!v.warn.length||!v.aligned);
+  panel.textContent=bits.join("　·　");
+}
+function valuationMeta(){
+  const {fixed,warn,aligned,asOf}=valuationMode;
+  return {mode:fixed?"statement":livePortfolio?"market":"manual",warnings:warn,aligned,ledgerDate:asOf,
+    rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
+}
+
 function portfolioQuote(row) {
-  if (!livePortfolio || demo || row.kind === "cash") return null;
+  if (valuationMode.fixed || !livePortfolio || demo || row.kind === "cash") return null;
   const quote = portfolioQuotes[row.symbol];
-  return quote?.price > 0 && quote.currency === row.currency ? quote : null;
+  return quote?.price > 0 && quote.currency === row.currency && timelyMark(quote.time) ? quote : null;
 }
 
 function portfolioRowsNow() {
@@ -128,7 +224,7 @@ function portfolioRowsNow() {
 }
 
 function analyzePortfolio(positions,rates) {
-  return analyze(positions,portfolio,rates,effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures));
+  return analyze(positions,portfolio,rates,effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures),valuationMode.fixed);
 }
 
 async function refreshPortfolioQuotes() {
@@ -206,7 +302,7 @@ function offerDownload(host,filename,blob,note="") {
 
 function publicPositions() {
   if (cryptoLocalBook(portfolio)) return [];
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  const rates = activeRates();
   const report = analyzePortfolio(portfolioRowsNow(),rates);
   if (!report.nav || report.validCount!==report.values.length) return [];
   return mergeAssets(report.values).filter(row=>row.kind!=="cash" && row.marketValue>=0).map(row=>({
@@ -291,13 +387,13 @@ function attributionTimes(report, valuedOnly = false) {
     const session = [...sessions].join("、");
     return marketZoneLabel(zone)+" "+first+(last===first?"":"–"+last)+(session?" "+session:"");
   });
-  if (manualPrices) labels.push(demo?"示例价格":portfolio.date?"手动价 "+portfolio.date:"手动价 · 日期未填写");
+  if (manualPrices) labels.push(demo?"示例价格":portfolio.date?(valuationMode.fixed?"对账日 ":"录入价 ")+portfolio.date:"手动价 · 日期未填写");
 
   const fxTimes = new Map();
   for (const currency of fxCurrencies) {
     if (currency === "USD") continue;
     const manual = portfolio.rates[currency];
-    const rate = autoRates[currency];
+    const rate = valuationMode.rates[currency];
     const autoStamp = fnum(rate?.time) ? timeAt(rate.time)+" 北京" : rate?.date || "时间未知";
     const stamp = fnum(manual?.now) ? "手动" : autoStamp;
     if (!fxTimes.has(stamp)) fxTimes.set(stamp,[]);
@@ -317,11 +413,11 @@ function showStats(report) {
   const timing = attributionTimes(report).map(label=>'<li>'+esc(label)+'</li>').join("");
   const cash = report.cashAssets;
   by("portfolio-kpis").innerHTML = [
-    amount("组合市值 · "+portfolio.base,report.nav,"已计价 "+report.validCount+"/"+report.values.length+" 项"),
-    '<div class="panel portfolio-kpi portfolio-market-kpi"><div><span>最新行情变动</span><strong class="'+tone(report.daily)+'">'+plus(report.daily)
+    amount((report.validCount<report.values.length?"已计价小计":valuationMode.fixed?"对账日市值":"组合市值")+" · "+portfolio.base,report.nav,"已计价 "+report.validCount+"/"+report.values.length+" 项"),
+    '<div class="panel portfolio-kpi portfolio-market-kpi"><div><span>可归因行情变动</span><strong class="'+tone(report.daily)+'">'+plus(report.daily)
       +'</strong><small>'+(fnum(ret)?pctText(ret)+" · ":"")+"已归因 "+report.accountedCount+" 项</small></div>"
       +(timing?'<ul class="portfolio-quote-times" aria-label="各市场与汇率截至时间">'+timing+'</ul>':"")+'</div>',
-    amount("汇率影响",report.fxImpact,"基于已完成归因的持仓",true),
+    amount("汇率影响",valuationMode.fixed?null:report.fxImpact,valuationMode.fixed?"对账日缺少上期汇率":"基于已完成归因的持仓",true),
     amount("未实现盈亏",report.unrealized,"有成本 "+report.unrealizedCount+" 项",true),
     '<div class="panel portfolio-kpi portfolio-cash-kpi"><dl class="portfolio-cash-values">'
       +'<div><dt>现金及现金替代</dt><dd><strong>'+money(cashTotal(cash))+'</strong></dd></div>'
@@ -343,7 +439,7 @@ function showHoldings(report) {
       td('<strong>'+esc(row.kind==="cash"?row.currency+" 现金":row.symbol)+'</strong>'+(row.name?'<small>'+esc(row.name)+'</small>':"")+'<small>'+esc((cashClass(row)==="equivalent"?"现金替代 · ":cashClass(row)==="book"?"账面现金 · ":"")+row.accounts.join(" / "))+'</small>'),
       td('<span class="holding-role" title="'+esc(row.roles.join(" / "))+'">'+esc(row.roles.join(" / "))+'</span>'),
       td(fmt(row.quantity,4)+" "+esc(row.kind==="cash"?row.currency:"")),
-      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":"手动价")+'</small>'+closeReference),
+      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":valuationMode.fixed?"对账日":"录入价")+'</small>'+closeReference),
       td(money(row.marketValue)+(row.incomplete?'<small>有待补数据</small>':"")),
       td(ratio(navWeight(row.marketValue,report.nav))),
       ...[row.totalImpact,row.priceImpact,row.fxImpact].map(value=>td(attributionAsset(row) ? signedMoney(value) : "—")),
@@ -360,7 +456,7 @@ function showAttribution(report) {
   const loss = rows.filter(row=>row.totalImpact<0).slice(-4);
   const entries = [...gain,...loss].map(row=>[row.symbol,row.totalImpact]);
   by("pnl-label").textContent = portfolio.base;
-  by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",report.fxImpact]].map(([label,value])=>
+  by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",valuationMode.fixed?null:report.fxImpact]].map(([label,value])=>
     '<div><dt>'+label+'</dt><dd class="'+tone(value)+'">'+plus(value)+'</dd></div>').join("");
   by("portfolio-attribution").innerHTML = signedBars(entries,value=>plus(value),"暂无可计算的持仓行情贡献");
   table("attribution-account-table",["账户","市值","占已计价市值"],[...report.accounts].sort((a,b)=>b[1]-a[1]).map(([name,value])=>[
@@ -511,7 +607,7 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
   updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome.errors,funding);
   Object.assign(simulationAnalysis,{rates,noTrades,comparisonAfter,activeSectors:after ? afterSectors : sectors});
   if (by("stress-table")) {
-    table("stress-table",["情景","当前组合损益","占当前市值"],stress.map(row => [
+    table("stress-table",["情景","假设单次损益","占估值比例"],stress.map(row => [
       td(esc(row.name)),td(signedMoney(row.before)),td(pctText(fnum(row.before) && report.nav>0 ? row.before/report.nav*100 : null)),
     ]),"暂无压力情景");
   }
@@ -521,8 +617,10 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
 }
 
 function draw() {
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  prepareValuation();
+  const rates = activeRates();
   const report = analyzePortfolio(portfolioRowsNow(),rates);
+  valuationInfo(report);
   by("portfolio-empty").hidden = Boolean(report.values.length);
   by("portfolio-results").hidden = !report.values.length && (portfolioSimulationPage || demo || !portfolio.navHistory);
   if (portfolioHoldingsPage) {
@@ -532,10 +630,10 @@ function draw() {
   }
   const status = [
     demo ? "演示数据" : databaseVersion !== null ? "持仓已接入数据库" : "本机持仓",
-    livePortfolio && !demo && report.values.some(row=>row.kind!=="cash")
+    livePortfolio && !valuationMode.fixed && !demo && report.values.some(row=>row.kind!=="cash")
       ? report.values.filter(portfolioQuote).length+" 项使用在线报价"
-      : portfolio.date ? "手动价格日期 "+portfolio.date : "",
-    fxInfo || "正在获取汇率",
+      : portfolio.date ? (valuationMode.fixed?"对账日 ":"录入价格日期 ")+portfolio.date : "",
+    valuationMode.fixed ? "对账日汇率" : (requiredRates().length ? (valuationMode.warn.some(t=>t.includes("汇率过期"))?"等待有效汇率":fxInfo || "正在获取汇率") : ""),
     persistenceWarning,
   ];
   if (report.validCount < report.values.length) status.push((report.values.length-report.validCount)+" 项缺少价格或汇率，其市值未纳入合计");
@@ -574,7 +672,7 @@ function orderClassification(value) {
 
 function drawOrders() {
   if (!by("trade-list")) return;
-  const accounts = [...new Set(portfolio.positions.map(row=>row.account))];
+  const accounts = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row=>row.account))];
   const draft = {account:accounts[0],side:"sell",symbol:"",quantity:"",price:"",fee:"0",currency:portfolio.base};
   by("trade-list").innerHTML = [...orders,draft].map((order,index)=>{
     const isDraft = index === orders.length;
@@ -632,7 +730,7 @@ by("trade-list")?.addEventListener("input",event=>{
   if (!name || index === "draft") return;
   orders[Number(index)][name] = event.target.value;
   saveSimulationOrders();
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  const rates = activeRates();
   showSimulation(analyzePortfolio(portfolioRowsNow(),rates),rates);
   renderSimulationRisk();
   requestSimulationHistory();
@@ -683,7 +781,7 @@ function editorField(row, key, label, kind) {
   if (kind==="sector") return row.kind === "stock" ? '<select '+attrs+'>'+sectorOptions(value)+'</select>' : "—";
   if (kind==="check") return '<input type="checkbox" '+attrs+(value!==false?' checked':'')+'>';
   if (["kind","currency","bucket"].includes(kind)) return '<select '+attrs+'>'+ (kind==="kind"?options(assetKinds,value):kind==="bucket"?options(buckets,value):currencyOptions(value))+'</select>';
-  const hint = editor.mode==="rates" && autoRates[row.currency]?.[key] ? ' placeholder="'+fmt(autoRates[row.currency][key],6).replace(/,/g,"")+'"' : "";
+  const hint = editor.mode==="rates" && valuationMode.rates[row.currency]?.[key] ? ' placeholder="'+fmt(valuationMode.rates[row.currency][key],6).replace(/,/g,"")+'"' : "";
   return '<input type="'+kind+'" '+attrs+(kind==="number"?' step="any"':'')+hint+' value="'+esc(value)+'">';
 }
 
@@ -916,7 +1014,7 @@ async function loadRates() {
     if (!date) {
       values = await requestMarket("fx").then(({rates})=>{
         const newest = Math.max(...Object.entries(rates).filter(([key])=>key!=="USD").map(([,row])=>row.time).filter(fnum));
-        if (!fnum(newest)) throw new Error("没有报价");
+        if (!timelyMark(newest) || requiredRates().some(k=>!timelyMark(fxDateTime(rates[k])) || !(rates[k]?.now>0))) throw new Error("缺少有效汇率");
         return {rates,label:"Yahoo 最新汇率 "+timeAt(newest)+" 北京"};
       }).catch(()=>null);
     }
@@ -928,13 +1026,8 @@ async function loadRates() {
     markRequest();
   } catch {
     if (request!==fxRequest) return;
-    const snapshot = window.WORLD_SNAPSHOT;
-    if (!date && !Object.keys(autoRates).length && Object.keys(snapshot?.fx || {}).length > 1) {
-      autoRates = snapshot.fx;
-      fxInfo = "汇率快照 "+timeAt(snapshot.capturedAt)+" 北京";
-    } else {
-      fxInfo = Object.keys(autoRates).length ? "本次汇率更新失败，保留上次读数" : "暂无自动汇率，可手动输入";
-    }
+    // Never substitute the undated site bundle or an expired cached rate.
+    fxInfo = requiredRates().length ? "汇率更新失败" : "";
   } finally {
     if (request===fxRequest) {
       draw();

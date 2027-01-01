@@ -219,7 +219,7 @@ function initTargetPlan() {
       status.textContent = "有目标所属账户已不在组合中，请检查目标设置。";
       return;
     }
-    const rates = effectiveRates(autoRates,portfolio.rates);
+    const rates = activeRates();
     const generated = targetOrders(targets,portfolioRowsNow(),manual,simulationAnalysis?.before,rates);
     if (!generated) {
       status.textContent = "请先补齐手动操作并核对卖出数量。按权重生成也需要完整市值、标的价格和汇率。";

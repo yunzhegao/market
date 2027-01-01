@@ -75,7 +75,7 @@ function normalizeJournal(raw) {
   }
   const brokerHistory = raw.brokerHistory == null ? null : normalizeBrokerHistory(raw.brokerHistory);
   const rawLedger=readLedgerRows(raw.rawLedger), signedSnapshots=readSignedSnapshots(raw.signedSnapshots);
-  return {entries,...(raw.flowConvention==="depositStartWithdrawalEnd"?{flowConvention:raw.flowConvention}:{}),...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
+  return {entries,...(validCloseRecord(raw.closingMark)?{closingMark:raw.closingMark}:{}),...(raw.flowConvention==="depositStartWithdrawalEnd"?{flowConvention:raw.flowConvention}:{}),...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
 }
 
 function normalizeBrokerHistory(raw) {

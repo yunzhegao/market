@@ -49,7 +49,9 @@ function reconciledRiskSeries(book, base) {
     rows.push(point);
   }
   const latest = rows.at(-1);
-  return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,
+  const match=checkpoints.at(-1).note?.match(/(?:^|[|] )exposure([A-Z]{3})=(\d+(?:\.\d+)?)$/);
+  const exposureHint=match && match[1]===base && Number(match[2])<=latest.nav ? Number(match[2]) : null;
+  return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,exposureHint,
     equivalentPeak:latest.nav / (1 + latest.drawdown)};
 }
 
@@ -66,6 +68,7 @@ function realRiskBudget(series, limit, shock, exposure) {
 }
 
 function stressScenarioDrawdowns(row,before,after,series) {
+  if(!matchingValuation(before,series))return {before:null,after:null};
   const nav = before?.nav;
   const project = (value,impact) => series?.state==="ready" && nav>0 && value>0 && fnum(impact)
     ? Math.max(-1,Math.min(0,(1+series.latest.drawdown)*(value+impact)/nav-1)) : null;

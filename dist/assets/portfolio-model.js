@@ -197,8 +197,10 @@ function isEquityFund(row) {
   return row.kind === "etf" && ["core","tech","bank","equity"].includes(row.bucket);
 }
 
-function analyze(positions, state, rates, weights = state.weights) {
+function analyze(positions, state, rates, weights = state.weights, statement=false) {
   const values = valueAssets(positions,state.base,rates);
+  // The statement adds penny-rounded line items, including fractional shares.
+  if(statement) for(const row of values) if(numeric(row.marketValue))row.marketValue=Math.round(row.marketValue*100)/100;
   const valid = values.filter(row => numeric(row.marketValue));
   const nav = sum(valid,"marketValue");
   const accounted = values.filter(row => attributionAsset(row) && numeric(row.totalImpact));
@@ -246,7 +248,7 @@ function analyze(positions, state, rates, weights = state.weights) {
 }
 
 function stressResult(analysis, scenario, base) {
-  if (!analysis.validCount) return null;
+  if (!analysis.validCount || analysis.validCount!==analysis.values.length) return null;
   return analysis.values.reduce((total,row)=>{
     if (!numeric(row.marketValue)) return total;
     const asset = (scenario[row.bucket] ?? 0)/100;

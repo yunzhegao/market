@@ -85,7 +85,7 @@ function renderSimulationStress(joint) {
   const limitLabel = validLimit ? " · 回撤上限 "+performancePercent(limit) : "";
   by("simulation-stress-basis").textContent = series?.state==="ready"
     ? "实盘基准 "+series.to+" · 投资回撤（剔除出入金） "+performancePercent(series.latest.drawdown)+limitLabel
-      +"。以当前估值模拟情景变化，成交差额及费用计入模拟组合的累计回撤。"
+      +"。"+(matchingValuation(before,series)?"按同一估值日计算，情景回撤包含成交差额与费用。":"持仓、汇率或净值未对齐，仅展示单次冲击。") + ""
     : "累计回撤待补齐同币种的核对净值及出入金记录。";
   const projected = value => {
     if (!fnum(value)) return "—";
@@ -94,7 +94,7 @@ function renderSimulationStress(joint) {
     return '<span class="'+(flag ? 'down' : '')+'">'+performancePercent(value)+flag+'</span>';
   };
   const comparison = (left,right) => noTrades ? left : '<small>当前 '+left+'</small><small>模拟 '+right+'</small>';
-  table("simulation-stress-table",["情景","单次损益","情景发生后累计回撤"],rows.map(row=>{
+  table("simulation-stress-table",["情景","单次冲击幅度","压力测试后累计回撤"],rows.map(row=>{
     const [current,simulated] = changes(row);
     const drawdown = stressScenarioDrawdowns(row,before,comparisonAfter,series);
     return [td(esc(row.name)),td(comparison(pctText(current),pctText(simulated))),td(comparison(projected(drawdown.before),projected(drawdown.after)))];
@@ -116,7 +116,7 @@ function renderSimulationStress(joint) {
           + '</span><strong>'+esc(number)+'</strong></div>';
       });
       const value = fnum(row.after) ? row.after : row.before;
-      const amount = fnum(value) ? (value<=0 ? "预计损失 " : "预计收益 ")+realRiskCurrency(Math.abs(value)) : "";
+      const amount = fnum(value) ? (value<=0 ? "情景损失 " : "情景收益 ")+realRiskCurrency(Math.abs(value)) : "";
       return '<li><h3><span>'+esc(row.name)+'</span><small>'+esc(amount)+'</small></h3>'+tracks.join("")+'</li>';
     };
     return '<div class="stress-group'+(signed ? '' : ' stress-magnitude')+'"><p class="work-note">'+(signed ? "正收益与混合情景" : "损失幅度")
@@ -141,20 +141,14 @@ function budgetMarkWindow(date) {
 }
 
 function budgetFxAligned(currency, date) {
+  if(valuationMode.fixed)return date===valuationMode.asOf && (currency===portfolio.base || !!valuationMode.rates[currency]?.now);
   const inWindow = budgetMarkWindow(date);
   return currency===portfolio.base || [currency,portfolio.base].every(code =>
-    code==="USD" || (fnum(portfolio.rates[code]?.now) ? portfolio.date===date : inWindow(autoRates[code]?.time)));
+    code==="USD" || (fnum(portfolio.rates[code]?.now) ? portfolio.date===date : inWindow(valuationMode.rates[code]?.time)));
 }
 
-function alignedBudgetValuation(report, series, now=Date.now()) {
-  if (!completeBudgetReport(report) || series?.state!=="ready" || demo) return false;
-  if (portfolio.date!==series.to || Math.abs(report.nav-series.latest.nav)>.01 || navCutoff(series.to)>now) return false;
-  const inWindow = budgetMarkWindow(series.to);
-  return report.values.filter(row=>row.quantity>0).every(row => {
-    const quote = portfolioQuote(row);
-    const priceAligned = !quote || inWindow(quote.time);
-    return priceAligned && budgetFxAligned(row.currency,series.to);
-  });
+function alignedBudgetValuation(report,series) {
+  return matchingValuation(report,series);
 }
 
 function allocationStressBudget(report, alignedReport, series, {limit,shock,add,exposure}) {
@@ -214,7 +208,7 @@ function normalizeSimulationConstraints(raw) {
 function syncSimulationConstraints() {
   const settings = simulationConstraintSettings();
   const account = by("budget-account");
-  const available = [...new Set(portfolio.positions.map(row=>row.account))];
+  const available = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row=>row.account))];
   const markup = '<option value="">请选择账户</option>'+options(Object.fromEntries(available.map(name=>[name,name])));
   if (account.dataset.options !== markup) {
     account.innerHTML = markup;
@@ -287,7 +281,7 @@ function renderSimulationSummary(report,hasAfter,loss) {
     ["净交易额 · 扣费后",realRiskCurrency(totals.net)],["资金缺口",realRiskCurrency(totals.shortfall)],
     ["现金及现金替代",complete ? ratio(navWeight(cashTotal(report.cashAssets),report.nav)) : "—"],
     [equitySectorNames[industry]+" · 已知权重",ratio(industryValue)],
-    ["同步压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
+    ["单次压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
   ]);
 }
 
@@ -295,6 +289,8 @@ function renderRealBudget() {
   if (!by("real-budget-limit")) return;
   const series = realRiskView.result;
   const assumed = realRiskAssumptions();
+  const hintUsed=!fnum(assumed.exposure)&&fnum(series?.exposureHint);
+  if(hintUsed)assumed.exposure=series.exposureHint;
   const {before,after,rates,activeSectors,noTrades} = simulationAnalysis ?? {};
   const report = after ?? before;
   const verified = series?.state==="ready";
@@ -320,28 +316,29 @@ function renderRealBudget() {
   const final = ready ? stop ? 0 : Math.min(theoretical,funding.limit,concentration.limit) : null;
   by("budget-constraint-note").textContent = [funding.message,concentration.message].filter(Boolean).join(" ");
   renderSimulationSummary(report,Boolean(after),loss);
-  by("real-budget-date").textContent = verified ? "单位净值截至 "+series.to : "单位净值待核对";
+  by("real-budget-date").textContent = verified ? "实盘截至 "+series.to : "单位净值待核对";
   by("real-budget-add-value").textContent = realRiskCurrency(assumed.add);
   by("real-budget-shock-value").textContent = assumed.shock ? "−"+fmt(assumed.shock*100,1)+"%" : "—";
-  const currentMode = after ? "模拟" : "当前估值";
+  const currentMode = after ? "模拟" : valuationMode.fixed?"对账日":"行情估值";
   const dated = verified ? " · "+series.to : "";
   realRiskMetrics("real-budget-metrics",[
-    ["基准日投资回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
-    [currentMode+" · 调整后现金",performancePercent(cashWeight)],
-    [currentMode+" · 同步压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
-    ["基准日情景累计回撤",performancePercent(drawdown)],
-    ["基准日距回撤目标",performancePp(remaining)],
+    ["实盘基准日回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
+    [currentMode+" · 现金及替代占比",performancePercent(cashWeight)],
+    [currentMode+" · 单次压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
+    ["基准日压力后回撤",performancePercent(drawdown)],
+    ["压力后距回撤上限",performancePp(remaining)],
     ["压力模型理论上限"+dated,fnum(theoretical) ? realRiskCurrency(theoretical) : "待核对"],
     ["资金约束后上限",fnum(funding.limit) ? realRiskCurrency(funding.limit) : "待计算"],
     ["最终允许加仓额度",fnum(final) ? realRiskCurrency(final) : "待核对"],
   ]);
   const notes = [];
-  if (verified) notes.push("基准日投资回撤按单位净值计算，已剔除外部出入金。");
-  if (pending) notes.push("方案待核对，同步压力损失暂按当前组合。");
+  if (hintUsed && !eligibleBasis) notes.push("基准日压力测试采用账本非现金敞口 "+realRiskCurrency(series.exposureHint)+"。");
+  if (verified) notes.push("实盘基准日回撤按单位净值计算，已剔除外部出入金。");
+  if (pending) notes.push("方案待核对，单次压力损失暂按当前组合。");
   const valuation = before ? attributionTimes(before,true).join(" · ") : "";
   if (valuation) notes.push("估值口径 "+valuation+"。");
   if (!verified) notes.push(series ? realRiskMessage(series) : "等待核对净值。");
-  else if (pending || !aligned) notes.push(fnum(theoretical) ? "历史理论上限采用录入的当日敞口。持仓及汇率尚未与该截点对齐。"
+  else if (pending || !aligned) notes.push(fnum(theoretical) ? "未对齐时不计算最终加仓额度。"
     : "持仓及汇率与实盘净值未确认属于同一估值截点，基准日情景需要录入该日敞口。");
   else if (!fresh) notes.push("核对截点距今超过 72 小时，最终额度待更新。");
   else if (!planAligned) notes.push("模拟持仓中有价格或汇率不属于核对截点。");
@@ -360,8 +357,8 @@ function renderRealBudget() {
 function drawExchanges() {
   const panel = by("exchange-list");
   if (!panel) return;
-  const accounts = [...new Set(portfolio.positions.map(row => row.account))];
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  const accounts = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row => row.account))];
+  const rates = activeRates();
   panel.innerHTML = exchanges.length ? exchanges.map((row,index) => {
     const accountOptions = options(Object.fromEntries(accounts.map(name => [name,name])),row.account);
     const terms = fxFactor(rates,row.to,row.from,"now");
@@ -385,7 +382,7 @@ function simulationPlan() {
 
 function validatedSimulationPlan(raw) {
   if (raw?.type !== "market-allocation-plan" || raw.version !== 1 || !currencyValid(raw.base)) throw new Error("请选择配置模拟保存的方案 JSON。");
-  const accounts = new Set(portfolio.positions.map(row => row.account));
+  const accounts = new Set(portfolio.positions.filter(row=>row.quantity>0).map(row => row.account));
   const validRows = key => Array.isArray(raw[key]) && raw[key].length <= 400
     && raw[key].every(row => row && accounts.has(row.account));
   if (!["orders","exchanges","targets"].every(validRows)) throw new Error("方案账户须存在于当前持仓，操作和目标各最多 400 项。");

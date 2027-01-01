@@ -12,19 +12,19 @@
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=dcbe34096553d3"></script>
-  <script defer src="./assets/portfolio-model.js?v=667769c985700e"></script>
+  <script defer src="./assets/portfolio-model.js?v=a6eae504542f5f"></script>
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
-  <script defer src="./assets/allocation.js?v=ab939cacce1eae"></script>
+  <script defer src="./assets/allocation.js?v=d60d74bcaadec5"></script>
   <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
-  <script defer src="./assets/portfolio-nav.js?v=2c9d9c61835639"></script>
+  <script defer src="./assets/portfolio-nav.js?v=d09cda352227a3"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
-  <script defer src="./assets/portfolio-performance.js?v=c880397f15efad"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=3ea328b3e99ddc"></script>
-  <script defer src="./assets/portfolio-journal.js?v=2421cd966d4b2f"></script>
-  <script defer src="./assets/portfolio-targets.js?v=11498c0d8859ef"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=ab6ba3f9fe9d07"></script>
-  <script defer src="./assets/portfolio.js?v=527bf07031ee66"></script>
+  <script defer src="./assets/portfolio-performance.js?v=6f93f597870b68"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=016043cf10cd98"></script>
+  <script defer src="./assets/portfolio-journal.js?v=3a74603821e1dd"></script>
+  <script defer src="./assets/portfolio-targets.js?v=14573e48a90cc1"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=0a5ba87c80a6e0"></script>
+  <script defer src="./assets/portfolio.js?v=6972439c389d47"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
   <style>
     #nav-dd-context{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem;margin:.5rem 0 .65rem;padding:.6rem 0;border-block:1px solid var(--line);font-variant-numeric:tabular-nums}
@@ -48,6 +48,13 @@
       #nav-dd-context div:last-child dd.work-note{grid-column:1/-1}
     }
   </style>
+<style>
+#mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#mark-status[data-warn="true"]{border-color:#d18c20;background:rgba(209,140,32,.09)}
+.method-tag{display:inline-block;font-size:.76rem;line-height:1.5;vertical-align:.13em;padding:.04rem .46rem;border-radius:.35rem;margin-right:.52rem;font-weight:650;white-space:nowrap}
+.method-tag.live{color:#087854;background:#e1f5eb}.method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
+.basis-caption{font-size:.84rem;line-height:1.6;margin:.2rem 0 .5rem;color:var(--muted);overflow-wrap:anywhere}
+</style>
 </head>
 <body>
   <a class="skip" href="#main">跳到内容</a>
@@ -94,6 +101,7 @@
     </div>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
+    <p id="mark-status" role="status" hidden></p>
     <details class="work-method portfolio-journal journal-compact" id="portfolio-journal">
       <summary>实际增长与流水 <small id="journal-summary-status"></small></summary>
       <div class="page-tools journal-actions">
@@ -107,7 +115,7 @@
       </div>
       <details class="work-method" id="broker-history" hidden>
         <summary>券商历史与净入金 · USD</summary>
-        <p class="work-note">净增长等于期末净值减期初净值和净入金。Firstrade 单列，跨券商资金未确认配对。</p>
+        <p class="work-note">净损益等于期末市值减期初市值和净入金。分户明细仅供核对，已合并的账户无需重复相加。</p>
         <div class="work-table-wrap"><table class="work-table" id="broker-history-table"></table></div>
         <div id="broker-valuation-checks"></div>
       </details>
@@ -139,7 +147,7 @@
       <section id="portfolio-kpis" class="portfolio-kpis" aria-label="组合概况"></section>
       <section id="nav-history" class="panel work-panel nav-history" aria-labelledby="nav-history-title" hidden>
         <div class="section-line nav-history-heading">
-          <h2 id="nav-history-title">投资表现与资金</h2>
+          <h2 id="nav-history-title"><span class="method-tag live">实盘</span>投资表现与资金</h2>
           <div class="chart-controls">
             <div class="segments" role="group" aria-label="查看指标">
               <button type="button" data-nav-metric="return" aria-pressed="true">累计收益率</button>
@@ -170,7 +178,7 @@
         <p id="nav-history-status" class="work-note" role="status"></p>
         <div id="nav-bridge" hidden>
           <p class="work-note" id="nav-period"></p>
-          <dl id="nav-stats"></dl>
+          <dl id="nav-stats"></dl><p class="basis-caption" id="return-method"></p>
           <details class="work-method">
             <summary id="nav-flows-label">出入金明细</summary>
             <div class="work-table-wrap"><table class="work-table" id="nav-flows"></table></div>

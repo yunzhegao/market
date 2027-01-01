@@ -438,12 +438,14 @@ function renderNavBridge(investment) {
   const cash=navView.metric==="dd" && navView.ddunit==="amount";
   const stats=[
     ["入金",fmt(s.deposits)],["出金",fmt(s.withdrawals)],["净入金",plus(s.netDeposits)],
-    ["累计净损益",plus(s.pnl),s.pnl],["累计收益率",pctText(100*s.totalReturn),s.totalReturn],
+    ["累计净损益",plus(s.pnl),s.pnl],["时间加权收益率",pctText(100*s.totalReturn),s.totalReturn],
     ...(cash ? [["期末回撤 · "+base,navNumber("pnl",s.pnlDrawdown),s.pnlDrawdown],
       ["区间最深回撤 · "+base,navNumber("pnl",s.maxPnlDrawdown),s.maxPnlDrawdown]]
       : [["期末回撤",pctText(100*s.drawdown),s.drawdown],["区间最深回撤",pctText(100*s.maxDrawdown),s.maxDrawdown]])
   ];
   by("nav-stats").innerHTML=stats.map(([key,v,n])=>'<div><dt>'+key+'</dt><dd class="'+tone(n)+'">'+esc(v)+'</dd></div>').join("");
+  const note=by("return-method");
+  if(note)note.textContent="净损益按实际金额相加，收益率剔除出入金后逐期复合。"+(s.pnl*s.totalReturn<0?"本期两者方向不同，盈利和亏损发生时投入的本金不同。":"");
   const events=rows.filter(row=>row.deposits || row.withdrawals);
   by("nav-flows-label").textContent="出入金明细 · "+events.length+" 个资金变动日";
   table("nav-flows",["入账日","上期市值","入金","出金","净入金","期末市值","本期净损益","本期收益率"],

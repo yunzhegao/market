@@ -1037,6 +1037,13 @@ else {
   document.write('<script src="./assets/live-config.js"><\/script><script src="./assets/world-snapshot.js"><\/script><script defer src="/assets/site-visits.js?v=4"><\/script>');
 }
 </script>
+<style>
+#mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#mark-status[data-warn="true"]{border-color:#d18c20;background:rgba(209,140,32,.09)}
+.method-tag{display:inline-block;font-size:.76rem;line-height:1.5;vertical-align:.13em;padding:.04rem .46rem;border-radius:.35rem;margin-right:.52rem;font-weight:650;white-space:nowrap}
+.method-tag.live{color:#087854;background:#e1f5eb}.method-tag.hist{color:#285c9d;background:#e6f0ff}.method-tag.stress{color:#925510;background:#fff0d7}
+.basis-caption{font-size:.84rem;line-height:1.6;margin:.2rem 0 .5rem;color:var(--muted);overflow-wrap:anywhere}
+</style>
 </head>
 <body>
   <a class="skip" href="#main">跳到内容</a>
@@ -1081,9 +1088,10 @@ else {
     <p id="rr-warning" class="work-error" role="alert" hidden></p>
     <p id="portfolio-import-status" class="work-status" role="status" hidden></p>
     <p id="portfolio-status" class="work-status" role="status"></p>
+    <p id="mark-status" role="status" hidden></p>
     <div class="real-risk-stack">
       <section class="panel work-panel real-risk-compact" aria-labelledby="real-risk-title">
-        <div class="section-line"><h2 id="real-risk-title">实盘净值与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div></div>
+        <div class="section-line"><h2 id="real-risk-title"><span class="method-tag live">实盘</span>收益与回撤控制</h2><div class="page-tools"><span id="real-risk-cutoff" class="work-note"></span><a class="text-button" href="./portfolio.html#portfolio-journal">录入净值与出入金</a></div></div>
         <p class="work-note" id="real-risk-status" role="status">正在读取本机估值记录…</p>
         <dl class="risk-overview horizontal-metrics" id="real-risk-metrics"></dl>
         <div class="real-drawdown" id="real-drawdown" hidden></div>
@@ -1091,7 +1099,7 @@ else {
           <div class="rr-mode" role="group" aria-label="实盘图表指标"><button id="rr-unit" aria-pressed="true" type="button">单位净值</button><button id="rr-dd" aria-pressed="false" type="button">回撤</button><button id="rr-nav" aria-pressed="false" type="button">市值（含出入金）</button></div>
           <div class="chart" id="real-risk-chart" tabindex="0" aria-label="实盘净值指数，使用左右方向键查看记录" role="group"></div>
           <div class="chart-readout" id="real-risk-readout" aria-live="polite"></div>
-          <p class="work-note">单位净值起点为 100，剔除外部出入金。回撤按区间内单位净值高点计算。</p>
+          <p class="work-note">单位净值起点为 100，剔除外部出入金。实盘回撤按完整账本的单位净值高点计算。累计净损益按金额相加，时间加权收益率按各期收益率复合。</p>
         </section>
       </section>
     </div>
@@ -1128,7 +1136,7 @@ else {
     <div id="portfolio-results" class="work-stack" hidden>
         <section class="performance-block panel work-panel" aria-labelledby="performance-title">
           <div class="section-line performance-heading">
-            <h2 id="performance-title">历史持仓模拟（与上方实盘分开）</h2>
+            <h2 id="performance-title"><span class="method-tag hist">历史模拟</span>持仓与基准表现</h2>
             <div class="page-tools">
               <label for="performance-account">账户</label><select id="performance-account"><option value="all">全部账户</option></select>
               <label for="performance-benchmark">比较基准</label><select id="performance-benchmark"></select>
@@ -1161,14 +1169,14 @@ else {
 
           </div>
           <details class="work-method">
-            <summary>历史收益口径</summary>
+            <summary>历史模拟计算口径</summary>
             <p>每次以上一估值时点的持仓权重计算到下一时点的收益，再逐期相乘。直接排除持仓数量变动带来的市值跳变。缺少逐笔流水时，日内交易时点、分红再投资差异、税费和滑点无法还原。</p>
             <p>组合和基准统一按显示币种、起点和新加坡时间周二至周六 06:00 的收盘估值取样。证券收益使用分红和拆股调整收盘价，现金含汇率变化。含 BOXX 的两条基准均按 60% 股票 ETF 和 40% BOXX 每期再平衡，未扣再平衡成本。报价缺失时采用最长的连续有效区间。</p>
           </details>
         </section>
       <section class="panel work-panel" aria-labelledby="risk-overview-title">
-        <div class="section-line"><h2 id="risk-overview-title">核心风险指标 · 历史估算</h2><span id="risk-overview-period"></span></div>
-        <dl id="risk-overview" class="risk-metrics risk-overview"></dl>
+        <div class="section-line"><h2 id="risk-overview-title"><span class="method-tag hist">历史模拟</span>风险指标</h2><span id="risk-overview-period"></span></div>
+        <p class="basis-caption">按所选区间的历史持仓和复权行情估算。这里的模拟回撤仅用于比较，实盘风控采用页首账本数据。</p><dl id="risk-overview" class="risk-metrics risk-overview"></dl>
         <div class="page-tools risk-controls">
           <label for="drawdown-limit">模拟回撤参考上限 %</label>
           <input id="drawdown-limit" type="number" min="0" max="100" step="0.1">
@@ -1179,7 +1187,7 @@ else {
       <section class="layout-grid" id="performance-attribution" aria-label="区间收益与回撤归因" hidden>
         <p class="work-note grid-full" id="performance-drawdown"></p>
         <section class="panel work-panel grid-half" aria-labelledby="asset-attribution-title">
-          <div class="section-line"><h2 id="asset-attribution-title">个股回撤归因</h2><span>百分点</span></div>
+          <div class="section-line"><h2 id="asset-attribution-title">模拟回撤归因 · 个股</h2><span>百分点</span></div>
           <div id="performance-asset-bars"></div>
           <details class="work-method">
             <summary>展开完整归因明细</summary>
@@ -1187,7 +1195,7 @@ else {
           </details>
         </section>
         <section class="panel work-panel grid-half" aria-labelledby="sector-attribution-title">
-          <div class="section-line"><h2 id="sector-attribution-title">行业回撤归因</h2><span>百分点</span></div>
+          <div class="section-line"><h2 id="sector-attribution-title">模拟回撤归因 · 行业</h2><span>百分点</span></div>
           <div id="performance-sector-bars"></div>
           <details class="work-method">
             <summary>展开完整归因明细</summary>
@@ -1197,7 +1205,7 @@ else {
         </section>
       </section>
       <section class="panel work-panel" aria-labelledby="risk-title">
-        <div class="section-line"><h2 id="risk-title">其他历史风险指标</h2><span id="risk-account"></span></div>
+        <div class="section-line"><h2 id="risk-title">其他历史模拟指标</h2><span id="risk-account"></span></div>
             <div class="page-tools risk-controls">
               <div class="segments" role="group" aria-label="风险分析区间">
                 <button type="button" data-risk-range="month" aria-pressed="false">1 月</button>
@@ -1258,7 +1266,7 @@ else {
             <p class="work-note">包含已知 ETF 间接持仓，分母为已计价组合总市值。单一行业从已识别的股票行业中取最高值，未分类敞口单独保留。</p>
           </section>
           <section class="panel work-panel grid-half" aria-labelledby="stress-title">
-            <div class="section-line"><h2 id="stress-title">当前组合压力测试摘要</h2><a class="text-button" href="./simulation.html#stress-title">配置情景</a></div>
+            <div class="section-line"><h2 id="stress-title"><span class="method-tag stress">压力测试</span>当前组合单次冲击</h2><a class="text-button" href="./simulation.html#stress-title">配置情景</a></div>
             <div class="work-table-wrap"><table class="work-table" id="stress-table"></table></div>
           </section>
       </div>
@@ -1551,8 +1559,10 @@ function isEquityFund(row) {
   return row.kind === "etf" && ["core","tech","bank","equity"].includes(row.bucket);
 }
 
-function analyze(positions, state, rates, weights = state.weights) {
+function analyze(positions, state, rates, weights = state.weights, statement=false) {
   const values = valueAssets(positions,state.base,rates);
+  // The statement adds penny-rounded line items, including fractional shares.
+  if(statement) for(const row of values) if(numeric(row.marketValue))row.marketValue=Math.round(row.marketValue*100)/100;
   const valid = values.filter(row => numeric(row.marketValue));
   const nav = sum(valid,"marketValue");
   const accounted = values.filter(row => numeric(row.totalImpact));
@@ -1600,7 +1610,7 @@ function analyze(positions, state, rates, weights = state.weights) {
 }
 
 function stressResult(analysis, scenario, base) {
-  if (!analysis.validCount) return null;
+  if (!analysis.validCount || analysis.validCount!==analysis.values.length) return null;
   return analysis.values.reduce((total,row)=>{
     if (!numeric(row.marketValue)) return total;
     const asset = (scenario[row.bucket] ?? 0)/100;
@@ -2586,7 +2596,7 @@ function renderNavHistory(base, isDemo) {
   const opening = period[0].value, closing = period.at(-1).value;
   const change = period.length>1 ? " · "+(recorded.length ? "记录市值变化" : "回算市值变化")+" "
     +'<span class="'+tone(closing-opening)+'">'+esc(navDelta(closing,opening))+'</span>'
-    +" · 市值最大回撤 "+esc(pctText(drawdown*100))+"（"+esc(period[0].date+" – "+period.at(-1).date)+"）" : "";
+    +" · 含出入金的市值降幅 "+esc(pctText(drawdown*100))+"（"+esc(period[0].date+" – "+period.at(-1).date)+"）" : "";
   by("nav-history-summary").innerHTML = esc(fmt(last.value)+" "+base+(last.estimated?" · 回算":last.reconciled?" · 按账重建":""))+change;
   drawNavPlot(rows,from,to,base);
   const dateLabel = from===to ? to : from+" – "+to;
@@ -3164,7 +3174,7 @@ let performanceLastMessage = "";
 
 const performanceRiskMetrics = [
   ["volatility","年化波动率",true,"每日收益的样本标准差乘以 √252。数值越高，收益起伏越大。"],
-  ["maximum","最大回撤",true,"区间内从累计收益高点到后续低点的最大跌幅。"],
+  ["maximum","模拟最大回撤",true,"区间内从累计收益高点到后续低点的最大跌幅。"],
   ["sharpe","夏普比率",false,"每期超额收益的均值除以其样本标准差，再乘以 √252。用当前显示币种的年化无风险率按实际日数折算。"],
   ["sortino","索提诺比率",false,"每期平均超额收益除以相对最低目标收益的下行偏差，再乘以 √252。最低目标沿用同币种无风险率。"],
   ["beta","Beta",false,"组合和所选基准每日收益的协方差，除以基准收益方差。1 表示对基准的平均敏感度为一倍。"],
@@ -3187,10 +3197,8 @@ const performanceScope = () => analysisPreferences.account ?? null;
 const performanceReference = () => Object.hasOwn(performanceBenchmarks,analysisPreferences.benchmark) ? analysisPreferences.benchmark : "spyMix";
 
 function performanceAccounts(state) {
-  const names = new Set(state.positions.map(row=>row.account));
-  for (const snapshot of state.navHistory?.snapshots ?? []) {
-    for (const row of snapshot.accounts ?? []) names.add(row.account);
-  }
+  // The combined series always uses the full historical schedule, including closed accounts.
+  const names = new Set(state.positions.filter(row=>row.quantity>0 && row.kind!=="cash").map(row=>row.account));
   return [...names].sort((a,b)=>a.localeCompare(b,"zh-CN"));
 }
 
@@ -3373,10 +3381,10 @@ function renderPerformanceAccounts(accounts,from,to,base) {
   const end = ready.map(row=>row.result.rows.at(-1).date).sort()[0];
   const comparable = ready.length>=2 && start<end;
   by("performance-account-data").hidden = !comparable;
-  by("performance-account-status").textContent = comparable ? start+" – "+end+" · "+base+" · 各账户使用同一有效区间。"
+  by("performance-account-status").textContent = comparable ? start+" – "+end+" · "+base+" · 仅对比当前有证券或其他非现金持仓的账户，历史总计包含已清仓账户。"
     : "至少两个账户需要有重合的有效估值区间。";
   if (!comparable) return;
-  table("performance-account-table",["账户","区间收益","最大回撤","年化波动率","持仓依据"],data.map(({name,result})=>{
+  table("performance-account-table",["账户","模拟收益","模拟最大回撤","年化波动率","持仓依据"],data.map(({name,result})=>{
     const rows = result.rows.filter(row=>row.date>=start && row.date<=end);
     if (rows.length<2) return [td(esc(name)),td("—"),td("—"),td("—"),td("缺少有效区间")];
     const change = rows.at(-1).value/rows[0].value-1;
@@ -3395,7 +3403,7 @@ function renderPerformanceAttribution(result,drawdown,benchmark,base) {
   if (available) {
     const peak = rows[drawdown.start].date, trough = rows[drawdown.trough].date;
     const recovery = drawdown.recovery>=0 ? rows[drawdown.recovery].date : null;
-    summary.push("最大回撤 "+performancePercent(drawdown.decline)+"（"+peak+" → "+trough+"，"+performanceDaysBetween(peak,trough)+" 天）");
+    summary.push("模拟最大回撤 "+performancePercent(drawdown.decline)+"（"+peak+" → "+trough+"，"+performanceDaysBetween(peak,trough)+" 天）");
     summary.push(recovery ? "已于 "+recovery+" 恢复（共 "+performanceDaysBetween(peak,recovery)+" 天）"
       : "尚未恢复（"+performanceDaysBetween(peak,last.date)+" 天）· 已收复 "+performancePercent(drawdown.progress));
   } else summary.push("此区间未出现回撤");
@@ -3822,10 +3830,10 @@ function renderRiskOverview(data) {
   const last = result.rows.at(-1), budget = drawdownBudget(drawdown?.current,analysisDrawdownLimit());
   const excess = bench && last ? last.value-bench.at(-1).value : null;
   const metrics = [
-    ["估算区间收益",last?performanceSigned(last.value-1):"—"],
+    ["模拟区间收益",last?performanceSigned(last.value-1):"—"],
     ["基准超额收益",performancePp(excess)],
-    ["最大回撤",performancePercent(drawdown?.decline)],
-    ["当前回撤",performancePercent(drawdown?.current)],
+    ["模拟最大回撤",performancePercent(drawdown?.decline)],
+    ["模拟期末回撤",performancePercent(drawdown?.current)],
     ["年化波动率",performancePercent(risk?.volatility)],
     ["距模拟参考上限",budget?performancePp(budget.remaining):"—"],
   ];
@@ -3911,7 +3919,7 @@ function renderCryptoStress(before=simulationAnalysis?.before,after=simulationAn
     : "损失比例请输入 0% 至 100%。";
 }
 
-function jointStressDataset(current=riskView.report?.drawdown?.current) {
+function jointStressDataset() {
   const selected = selectedStressScenarios().filter(index=>Number.isInteger(index) && portfolio.scenarios[index]);
   if (!simulationAnalysis || !selected.length) return null;
   const {before,after} = simulationAnalysis;
@@ -3923,8 +3931,10 @@ function jointStressDataset(current=riskView.report?.drawdown?.current) {
     return {impact,return:impact/report.nav,shockedNav:report.nav+impact};
   };
   const data = {scenarios:scenarios.map(row=>row.name),assumptions,before:evaluate(before),after:evaluate(simulationAnalysis.comparisonAfter ?? after)};
-  const context = simulationRequested && after ? data.after : data.before;
-  data.projectedDrawdown = context && fnum(current) && performanceScope()===null ? Math.min(0,(1+current)*(1+context.return)-1) : null;
+  const context=simulationRequested && after ? data.after : data.before;
+  const series=realRiskView.result;
+  data.projectedDrawdown=context && matchingValuation(before,series) && performanceScope()===null
+    ? Math.max(-1,Math.min(0,(1+series.latest.drawdown)*context.shockedNav/before.nav-1)) : null;
   return data;
 }
 
@@ -3943,7 +3953,7 @@ function renderJointStress() {
   const result = jointStressDataset();
   const format = (label,side)=>side ? label+" "+plus(side.impact)+" "+portfolio.base+"（"+pctText(side.return*100)+"），冲击后市值 "+fmt(side.shockedNav) : "";
   const notes = result ? [format("操作前",result.before),format("操作后",result.after)].filter(Boolean) : [];
-  if (fnum(result?.projectedDrawdown)) notes.push(result.projectedDrawdown===0?"情景下达到或超过区间高点，回撤为 0%":"冲击后距所选风险区间高点 "+performancePercent(result.projectedDrawdown));
+  if (fnum(result?.projectedDrawdown)) notes.push(result.projectedDrawdown===0?"情景下达到或超过实盘高点，回撤为 0%":"压力测试 · 冲击后相对实盘前高 "+performancePercent(result.projectedDrawdown));
   renderCryptoStress();
   if (by("simulation-stress-chart")) renderSimulationStress(result);
   by("joint-stress-result").textContent = notes.length ? notes.join(" · ") + "。每个风险因子只应用一次。"
@@ -4090,7 +4100,7 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
   const loading=performanceLoading||navBusy;
   const title=full ? (loading?"组合分析已有历史":"组合分析完整历史") : "组合分析";
   return emit(title,portfolio.name,{
-    schema:2,mode,base,account,demo,simulatedView:risk.scenario,loading,
+    schema:2,mode,base,account,demo,simulatedView:risk.scenario,loading,valuation:valuationMeta(),
     units:{money:base,return:"小数（0.01 等于 1%）",concentration:"百分数（1 等于 1%）"},
     holdings:before?.values ?? [],
     cryptoExposure:before ? (() => {
@@ -4103,6 +4113,7 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
     actualRisk:!demo ? (() => {
       const series = reconciledRiskSeries(journal,base);
       const assumptions = realRiskAssumptions(series.to);
+      if(!fnum(assumptions.exposure) && fnum(series.exposureHint))assumptions.exposure=series.exposureHint;
       return {series, assumptions, budget:realRiskBudget(series,assumptions.limit,assumptions.shock,assumptions.exposure)};
     })() : null,
     nav:exportNav(navView.range),performance,
@@ -4133,8 +4144,8 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
     concentration:{limits:{...analysisLimits},before:beforeConcentration??null,after:afterConcentration??null},
     simulation:{orders,exchanges,targets:targetPlan(),funding:funding??null,errors:errors??[],holdingsAfter:after?.values??null,stockExposureAfter:describeExposures(after)??null,
       sectorExposureAfter:describeSectors(afterSectors),
-      stress:stress??[],jointStress:jointStressDataset(risk.drawdown?.current),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
-    methods:{nav:"每日 06:00 新加坡时间估值，含出入金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
+      stress:stress??[],jointStress:jointStressDataset(),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
+    methods:{basis:{actualRisk:"实盘账本，外部出入金按约定剔除",risk:"持仓历史模拟，按所选期间高点",stress:"压力测试，时点不一致时不叠加实盘回撤"},nav:"每日 06:00 新加坡时间估值，含出入金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
       benchmarks:"采用相同日期和计价币种，混合基准每期再平衡。",simulation:"参考当前市值权重，每期恢复目标权重，前后使用共同连续样本。",
       riskFree:"同币种年化常数按实际日数折算。USD 可采用区间截止前最近的美国 3 个月期国债收益率，手动设置优先。",risk:performanceRiskDefinitions},
   });
@@ -4370,7 +4381,7 @@ function normalizeJournal(raw) {
   }
   const brokerHistory = raw.brokerHistory == null ? null : normalizeBrokerHistory(raw.brokerHistory);
   const rawLedger=readLedgerRows(raw.rawLedger), signedSnapshots=readSignedSnapshots(raw.signedSnapshots);
-  return {entries,...(raw.flowConvention==="depositStartWithdrawalEnd"?{flowConvention:raw.flowConvention}:{}),...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
+  return {entries,...(validCloseRecord(raw.closingMark)?{closingMark:raw.closingMark}:{}),...(raw.flowConvention==="depositStartWithdrawalEnd"?{flowConvention:raw.flowConvention}:{}),...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
 }
 
 function normalizeBrokerHistory(raw) {
@@ -4732,7 +4743,7 @@ function renderCashBridge(book) {
   });
   by("flow-summary").textContent=base+"  ·  期初 "+fmt(rows[0].nav)+"  ＋  入金 "+fmt(incoming)+"  −  出金 "+fmt(outgoing)
     +"  ＋  投资损益（"+plus(pnl)+"）  ＝  期末 "+fmt(latest.nav);
-  by("flow-return").textContent="净入金 "+plus(net)+"  ·  单位净值收益 "+pctText(latest.value-100)+"  ·  期末回撤 "+pctText(latest.drawdown*100)
+  by("flow-return").textContent="净入金 "+plus(net)+"  ·  时间加权收益率 "+pctText(latest.value-100)+"  ·  期末回撤 "+pctText(latest.drawdown*100)
     +"  ·  最大回撤 "+pctText(series.maxDrawdown*100);
   by("flow-count").textContent=cash.length+" 笔 · "+moves.length+" 个估值日";
   table("flow-ledger",["估值日","券商日期及原币流水","上期市值","外部净流量","期末市值","市值变化","投资损益","单期收益"],moves.reverse(),"区间内无外部出入金");
@@ -5012,7 +5023,7 @@ function initTargetPlan() {
       status.textContent = "有目标所属账户已不在组合中，请检查目标设置。";
       return;
     }
-    const rates = effectiveRates(autoRates,portfolio.rates);
+    const rates = activeRates();
     const generated = targetOrders(targets,portfolioRowsNow(),manual,simulationAnalysis?.before,rates);
     if (!generated) {
       status.textContent = "请先补齐手动操作并核对卖出数量。按权重生成也需要完整市值、标的价格和汇率。";
@@ -5244,7 +5255,7 @@ function renderRealRisk(book) {
     ["折算净值高点",realRiskCurrency(series.equivalentPeak)],
     ["实盘当前回撤",performancePercent(series.latest.drawdown)+(series.latest.drawdown===0?" · 位于高点":"")],
     ["实盘观测最大回撤",performancePercent(series.maxDrawdown)],
-    ["区间净值收益",pctText(intervalReturn),intervalReturn],
+    ["时间加权收益率",pctText(intervalReturn),intervalReturn],
   ]);
   renderRealRiskChart();
 }
@@ -5395,10 +5406,106 @@ async function writePortfolio(next, restoredHistory = null) {
   }
 }
 
+// Keep ledger marks, tradable quotes and simulations on explicit valuation bases.
+const fxMaxAge = 72*3600000;
+let valuationMode = {fixed:false,rates:{},warn:[],aligned:false,asOf:null};
+function fxDateTime(rate) {
+  if (fnum(rate?.time)) return rate.time;
+  return rate?.date && validNavDate(rate.date) ? Date.parse(rate.date+"T00:00:00Z") : NaN;
+}
+function timelyMark(t,now=Date.now()){
+  return fnum(t) && t>0 && now-t<=fxMaxAge && t<=now+300000;
+}
+function requiredRates(){
+  const set=new Set();
+  for (const p of portfolio.positions) if(p.quantity>0 && p.currency!==portfolio.base){
+    set.add(p.currency);set.add(portfolio.base);
+  }
+  set.delete("USD");
+  return [...set].filter(c=>!fnum(portfolio.rates[c]?.now));
+}
+function validCloseRecord(m){
+  return m && validNavDate(m.date) && currencyValid(m.base) && fnum(m.nav) && m.nav>0 &&
+    m.rates && Object.entries(m.rates).every(([c,v])=>currencyValid(c)&&fnum(v)&&v>0) &&
+    Array.isArray(m.positions) && m.positions.length<=400 &&
+    m.positions.every(x=>x && typeof x.account==="string" && typeof x.symbol==="string" && currencyValid(x.currency) && fnum(x.quantity) && fnum(x.price));
+}
+function sameMarkedBook(m,latest){
+  if(!validCloseRecord(m) || !latest || m.date!==latest.date || m.base!==portfolio.base ||
+    m.date!==portfolio.date || Math.abs(m.nav-latest.amount)>.005 || navCutoff(m.date)>Date.now())return false;
+  const signature=rows=>JSON.stringify(rows.filter(x=>x.quantity>0).map(x=>JSON.stringify([x.account,x.kind,x.symbol,x.currency,x.quantity,x.price])).sort());
+  return signature(m.positions)===signature(portfolio.positions);
+}
+function prepareValuation(){
+  const book=demo?emptyJournal():readPrivateJournal();
+  const latest=book.entries.find(r=>r.kind==="equity" && !r.pending && r.currency===portfolio.base && r.date===book.coverage?.to);
+  const m=book.closingMark,required=requiredRates(),now=Date.now(),warn=[];
+  const saved=sameMarkedBook(m,latest) && required.every(c=>m.rates[c]>0) && !Object.keys(portfolio.rates).some(c=>fnum(portfolio.rates[c]?.now));
+  const historical=!livePortfolio && portfolio.date;
+  const usable=Object.fromEntries(Object.entries(autoRates).filter(([c,r])=>r?.now>0 &&
+    (historical ? r.date===portfolio.date : timelyMark(fxDateTime(r),now))));
+  const missing=required.filter(c=>!usable[c]);
+  const stocks=portfolio.positions.filter(x=>x.quantity>0&&x.kind!=="cash");
+  const outdated=stocks.filter(x=>{
+    const q=portfolioQuotes[x.symbol];
+    return !q || q.currency!==x.currency || !(q.price>0) || !timelyMark(q.time,now);
+  });
+  const fixed=!!saved && (!livePortfolio || missing.length>0 || outdated.length>0);
+  if(missing.length && !demo && (!fixed||livePortfolio))warn.push(missing.join("、")+" 汇率过期或缺失");
+  if(livePortfolio&&!demo&&outdated.length)warn.push(outdated.length+" 项报价过期或缺失");
+  if(!fixed && !demo && Object.values(portfolio.rates).some(r=>fnum(r.now)))warn.push("手动汇率未验证时间");
+  const rates=fixed?Object.fromEntries(Object.entries(m.rates).map(([k,v])=>[k,{now:v,prev:null,date:m.date}])):usable;
+  valuationMode={fixed,rates,warn,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
+}
+function activeRates(){return effectiveRates(valuationMode.rates,portfolio.rates)}
+function matchingValuation(report,series){
+  if(!report || report.validCount!==report.values.length || !(report.nav>0) || series?.state!=="ready" || demo)return false;
+  if(series.to!==valuationMode.asOf || navCutoff(series.to)>Date.now() || Math.abs(report.nav-series.latest.nav)>.0100001)return false;
+  if(valuationMode.fixed)return true;
+  if(valuationMode.warn.length)return false;
+  const cutoff=navCutoff(series.to),fits=t=>fnum(t)&&t<=cutoff&&t>cutoff-navDayMs;
+  if(!requiredRates().every(c=>fits(valuationMode.rates[c]?.time)))return false;
+  return report.values.every(r=>r.kind==="cash" || (livePortfolio?fits(portfolioQuote(r)?.time):portfolio.date===series.to));
+}
+function valuationInfo(report){
+  const v=valuationMode,latest=v.latest;
+  v.aligned=!!latest && matchingValuation(report,{state:"ready",to:latest.date,latest:{nav:latest.amount}});
+  const panel=by("mark-status");
+  if(!panel)return;
+  panel.hidden=demo||!report.values.length;
+  if(panel.hidden)return;
+  const bits=[],complete=report.validCount===report.values.length;
+  if(v.fixed){
+    bits.push((livePortfolio?"已回退到":"采用")+"对账日价格与汇率");
+  }else if(!complete)bits.push("仅合计可计价持仓");
+  else if(v.warn.length)bits.push("估值仅供参考");
+  else bits.push(livePortfolio?"行情估值":"录入估值");
+  if(!v.fixed && requiredRates().length){
+    for(const c of requiredRates()){
+      const row=v.rates[c],t=fxDateTime(row);
+      if(fnum(t))bits.push(c+" 汇率 "+(row.date||timeAt(t)+" 新加坡"));
+    }
+  }
+  if(latest){
+    bits.push("账本 "+latest.date+" 06:00 新加坡 · "+fmt(latest.amount)+" "+portfolio.base);
+    if(!v.aligned)bits.push("估值时点或金额未对齐，行情冲击不叠加实盘回撤"+(complete?" · 市值差 "+plus(report.nav-latest.amount)+" "+portfolio.base:""));
+    else bits.push("与账本对齐");
+  }else bits.push("暂无同币种账本基准");
+  if(v.warn.length)bits.push(v.warn.join("，"));
+  if(v.saved && livePortfolio && !v.fixed && !v.aligned)bits.push("关闭自动行情可查看对账日");
+  panel.dataset.warn=String(!!v.warn.length||!v.aligned);
+  panel.textContent=bits.join("　·　");
+}
+function valuationMeta(){
+  const {fixed,warn,aligned,asOf}=valuationMode;
+  return {mode:fixed?"statement":livePortfolio?"market":"manual",warnings:warn,aligned,ledgerDate:asOf,
+    rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
+}
+
 function portfolioQuote(row) {
-  if (!livePortfolio || demo || row.kind === "cash") return null;
+  if (valuationMode.fixed || !livePortfolio || demo || row.kind === "cash") return null;
   const quote = portfolioQuotes[row.symbol];
-  return quote?.price > 0 && quote.currency === row.currency ? quote : null;
+  return quote?.price > 0 && quote.currency === row.currency && timelyMark(quote.time) ? quote : null;
 }
 
 function portfolioRowsNow() {
@@ -5409,7 +5516,7 @@ function portfolioRowsNow() {
 }
 
 function analyzePortfolio(positions,rates) {
-  return analyze(positions,portfolio,rates,effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures));
+  return analyze(positions,portfolio,rates,effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures),valuationMode.fixed);
 }
 
 async function refreshPortfolioQuotes() {
@@ -5487,7 +5594,7 @@ function offerDownload(host,filename,blob,note="") {
 
 function publicPositions() {
   if (cryptoLocalBook(portfolio)) return [];
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  const rates = activeRates();
   const report = analyzePortfolio(portfolioRowsNow(),rates);
   if (!report.nav || report.validCount!==report.values.length) return [];
   return mergeAssets(report.values).filter(row=>row.kind!=="cash" && row.marketValue>=0).map(row=>({
@@ -5572,13 +5679,13 @@ function attributionTimes(report, valuedOnly = false) {
     const session = [...sessions].join("、");
     return marketZoneLabel(zone)+" "+first+(last===first?"":"–"+last)+(session?" "+session:"");
   });
-  if (manualPrices) labels.push(demo?"示例价格":portfolio.date?"手动价 "+portfolio.date:"手动价 · 日期未填写");
+  if (manualPrices) labels.push(demo?"示例价格":portfolio.date?(valuationMode.fixed?"对账日 ":"录入价 ")+portfolio.date:"手动价 · 日期未填写");
 
   const fxTimes = new Map();
   for (const currency of fxCurrencies) {
     if (currency === "USD") continue;
     const manual = portfolio.rates[currency];
-    const rate = autoRates[currency];
+    const rate = valuationMode.rates[currency];
     const autoStamp = fnum(rate?.time) ? timeAt(rate.time)+" 北京" : rate?.date || "时间未知";
     const stamp = fnum(manual?.now) ? "手动" : autoStamp;
     if (!fxTimes.has(stamp)) fxTimes.set(stamp,[]);
@@ -5598,11 +5705,11 @@ function showStats(report) {
   const timing = attributionTimes(report).map(label=>'<li>'+esc(label)+'</li>').join("");
   const cash = report.cashAssets;
   by("portfolio-kpis").innerHTML = [
-    amount("组合市值 · "+portfolio.base,report.nav,"已计价 "+report.validCount+"/"+report.values.length+" 项"),
-    '<div class="panel portfolio-kpi portfolio-market-kpi"><div><span>最新行情变动</span><strong class="'+tone(report.daily)+'">'+plus(report.daily)
+    amount((report.validCount<report.values.length?"已计价小计":valuationMode.fixed?"对账日市值":"组合市值")+" · "+portfolio.base,report.nav,"已计价 "+report.validCount+"/"+report.values.length+" 项"),
+    '<div class="panel portfolio-kpi portfolio-market-kpi"><div><span>可归因行情变动</span><strong class="'+tone(report.daily)+'">'+plus(report.daily)
       +'</strong><small>'+(fnum(ret)?pctText(ret)+" · ":"")+"已归因 "+report.accountedCount+" 项</small></div>"
       +(timing?'<ul class="portfolio-quote-times" aria-label="各市场与汇率截至时间">'+timing+'</ul>':"")+'</div>',
-    amount("汇率影响",report.fxImpact,"基于已完成归因的持仓",true),
+    amount("汇率影响",valuationMode.fixed?null:report.fxImpact,valuationMode.fixed?"对账日缺少上期汇率":"基于已完成归因的持仓",true),
     amount("未实现盈亏",report.unrealized,"有成本 "+report.unrealizedCount+" 项",true),
     '<div class="panel portfolio-kpi portfolio-cash-kpi"><dl class="portfolio-cash-values">'
       +'<div><dt>现金及现金替代</dt><dd><strong>'+money(cashTotal(cash))+'</strong></dd></div>'
@@ -5624,7 +5731,7 @@ function showHoldings(report) {
       td('<strong>'+esc(row.kind==="cash"?row.currency+" 现金":row.symbol)+'</strong>'+(row.name?'<small>'+esc(row.name)+'</small>':"")+'<small>'+esc((cashClass(row)==="equivalent"?"现金替代 · ":cashClass(row)==="book"?"账面现金 · ":"")+row.accounts.join(" / "))+'</small>'),
       td('<span class="holding-role" title="'+esc(row.roles.join(" / "))+'">'+esc(row.roles.join(" / "))+'</span>'),
       td(fmt(row.quantity,4)+" "+esc(row.kind==="cash"?row.currency:"")),
-      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":"手动价")+'</small>'+closeReference),
+      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":valuationMode.fixed?"对账日":"录入价")+'</small>'+closeReference),
       td(money(row.marketValue)+(row.incomplete?'<small>有待补数据</small>':"")),
       td(ratio(navWeight(row.marketValue,report.nav))),
       td(signedMoney(row.totalImpact)),
@@ -5643,7 +5750,7 @@ function showAttribution(report) {
   const loss = rows.filter(row=>row.totalImpact<0).slice(-4);
   const entries = [...gain,...loss].map(row=>[row.kind==="cash" ? row.currency+" 现金" : row.symbol,row.totalImpact]);
   by("pnl-label").textContent = portfolio.base;
-  by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",report.fxImpact]].map(([label,value])=>
+  by("portfolio-attribution-totals").innerHTML = [["价格贡献",report.priceImpact],["汇率影响",valuationMode.fixed?null:report.fxImpact]].map(([label,value])=>
     '<div><dt>'+label+'</dt><dd class="'+tone(value)+'">'+plus(value)+'</dd></div>').join("");
   by("portfolio-attribution").innerHTML = signedBars(entries,value=>plus(value),"暂无可计算的持仓行情贡献");
   table("attribution-account-table",["账户","市值","占已计价市值"],[...report.accounts].sort((a,b)=>b[1]-a[1]).map(([name,value])=>[
@@ -5794,7 +5901,7 @@ function showSimulation(report,rates,sectors=sectorExposure(report,portfolio,dem
   updateSimulationAnalysis(report,after,beforeConcentration,afterConcentration,stress,outcome.errors,funding);
   Object.assign(simulationAnalysis,{rates,noTrades,comparisonAfter,activeSectors:after ? afterSectors : sectors});
   if (by("stress-table")) {
-    table("stress-table",["情景","当前组合损益","占当前市值"],stress.map(row => [
+    table("stress-table",["情景","假设单次损益","占估值比例"],stress.map(row => [
       td(esc(row.name)),td(signedMoney(row.before)),td(pctText(fnum(row.before) && report.nav>0 ? row.before/report.nav*100 : null)),
     ]),"暂无压力情景");
   }
@@ -5814,13 +5921,15 @@ function rrDrawSection(label,action) {
   }
 }
 function draw() {
+  prepareValuation();
   const warning=by("rr-warning");
   warning.hidden=true; warning.textContent="";
   rrDrawSection("实盘净值",()=>renderRealRisk(demo ? emptyJournal() : readPrivateJournal()));
   rrDrawSection("流水",()=>renderPortfolioJournal());
   if(browserFile) return;
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  const rates = activeRates();
   const report = analyzePortfolio(portfolioRowsNow(),rates);
+  valuationInfo(report);
   by("portfolio-empty").hidden = Boolean(report.values.length);
   by("portfolio-results").hidden = !report.values.length && (portfolioSimulationPage || demo || !portfolio.navHistory);
   if (portfolioHoldingsPage) {
@@ -5830,10 +5939,10 @@ function draw() {
   }
   const status = [
     demo ? "演示数据" : databaseVersion !== null ? "持仓已接入数据库" : "本机持仓",
-    livePortfolio && !demo && report.values.some(row=>row.kind!=="cash")
+    livePortfolio && !valuationMode.fixed && !demo && report.values.some(row=>row.kind!=="cash")
       ? report.values.filter(portfolioQuote).length+" 项使用在线报价"
-      : portfolio.date ? "手动价格日期 "+portfolio.date : "",
-    fxInfo || "正在获取汇率",
+      : portfolio.date ? (valuationMode.fixed?"对账日 ":"录入价格日期 ")+portfolio.date : "",
+    valuationMode.fixed ? "对账日汇率" : (requiredRates().length ? (valuationMode.warn.some(t=>t.includes("汇率过期"))?"等待有效汇率":fxInfo || "正在获取汇率") : ""),
     persistenceWarning,
   ];
   if (report.validCount < report.values.length) status.push((report.values.length-report.validCount)+" 项缺少价格或汇率，其市值未纳入合计");
@@ -5870,7 +5979,7 @@ function orderClassification(value) {
 
 function drawOrders() {
   if (!by("trade-list")) return;
-  const accounts = [...new Set(portfolio.positions.map(row=>row.account))];
+  const accounts = [...new Set(portfolio.positions.filter(row=>row.quantity>0).map(row=>row.account))];
   const draft = {account:accounts[0],side:"sell",symbol:"",quantity:"",price:"",fee:"0",currency:portfolio.base};
   by("trade-list").innerHTML = [...orders,draft].map((order,index)=>{
     const isDraft = index === orders.length;
@@ -5928,7 +6037,7 @@ by("trade-list")?.addEventListener("input",event=>{
   if (!name || index === "draft") return;
   orders[Number(index)][name] = event.target.value;
   saveSimulationOrders();
-  const rates = effectiveRates(autoRates,portfolio.rates);
+  const rates = activeRates();
   showSimulation(analyzePortfolio(portfolioRowsNow(),rates),rates);
   renderSimulationRisk();
   requestSimulationHistory();
@@ -5979,7 +6088,7 @@ function editorField(row, key, label, kind) {
   if (kind==="sector") return row.kind === "stock" ? '<select '+attrs+'>'+sectorOptions(value)+'</select>' : "—";
   if (kind==="check") return '<input type="checkbox" '+attrs+(value!==false?' checked':'')+'>';
   if (["kind","currency","bucket"].includes(kind)) return '<select '+attrs+'>'+ (kind==="kind"?options(assetKinds,value):kind==="bucket"?options(buckets,value):currencyOptions(value))+'</select>';
-  const hint = editor.mode==="rates" && autoRates[row.currency]?.[key] ? ' placeholder="'+fmt(autoRates[row.currency][key],6).replace(/,/g,"")+'"' : "";
+  const hint = editor.mode==="rates" && valuationMode.rates[row.currency]?.[key] ? ' placeholder="'+fmt(valuationMode.rates[row.currency][key],6).replace(/,/g,"")+'"' : "";
   return '<input type="'+kind+'" '+attrs+(kind==="number"?' step="any"':'')+hint+' value="'+esc(value)+'">';
 }
 
@@ -6214,7 +6323,7 @@ async function loadRates() {
     if (!date) {
       values = await requestMarket("fx").then(({rates})=>{
         const newest = Math.max(...Object.entries(rates).filter(([key])=>key!=="USD").map(([,row])=>row.time).filter(fnum));
-        if (!fnum(newest)) throw new Error("没有报价");
+        if (!timelyMark(newest) || requiredRates().some(k=>!timelyMark(fxDateTime(rates[k])) || !(rates[k]?.now>0))) throw new Error("缺少有效汇率");
         return {rates,label:"Yahoo 最新汇率 "+timeAt(newest)+" 北京"};
       }).catch(()=>null);
     }
@@ -6226,13 +6335,8 @@ async function loadRates() {
     markRequest();
   } catch {
     if (request!==fxRequest) return;
-    const snapshot = window.WORLD_SNAPSHOT;
-    if (!date && !Object.keys(autoRates).length && Object.keys(snapshot?.fx || {}).length > 1) {
-      autoRates = snapshot.fx;
-      fxInfo = "汇率快照 "+timeAt(snapshot.capturedAt)+" 北京";
-    } else {
-      fxInfo = Object.keys(autoRates).length ? "本次汇率更新失败，保留上次读数" : "暂无自动汇率，可手动输入";
-    }
+    // Never substitute the undated site bundle or an expired cached rate.
+    fxInfo = requiredRates().length ? "汇率更新失败" : "";
   } finally {
     if (request===fxRequest) {
       draw();
