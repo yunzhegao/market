@@ -16,7 +16,7 @@
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
   <script defer src="./assets/allocation.js?v=ab939cacce1eae"></script>
   <script defer src="./assets/market-plot.js?v=8e6dbd940d492b"></script>
-  <script defer src="./assets/portfolio-nav.js?v=8c021b07a0dff3"></script>
+  <script defer src="./assets/portfolio-nav.js?v=bdb2336e585e72"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=753c0b2e4f541a"></script>
   <script defer src="./assets/portfolio-performance.js?v=fe4224553bfd67"></script>
@@ -120,11 +120,12 @@
           <h2 id="nav-history-title">投资表现与资金</h2>
           <div class="chart-controls">
             <div class="segments" role="group" aria-label="查看指标">
-              <button type="button" data-nav-metric="unit" aria-pressed="true">单位净值</button>
+              <button type="button" data-nav-metric="return" aria-pressed="true">累计收益率</button>
+              <button type="button" data-nav-metric="pnl" aria-pressed="false">累计净损益</button>
               <button type="button" data-nav-metric="dd" aria-pressed="false">投资回撤</button>
               <button type="button" data-nav-metric="market" aria-pressed="false">账户市值</button>
             </div>
-            <div class="segments" role="group" aria-label="净值图表区间">
+            <div class="segments" role="group" aria-label="投资表现图表区间">
               <button type="button" data-nav-range="ledger" aria-pressed="true">全期</button>
               <button type="button" data-nav-range="month" aria-pressed="false">1 月</button>
               <button type="button" data-nav-range="quarter" aria-pressed="false">3 月</button>
@@ -133,7 +134,7 @@
               <button type="button" data-nav-range="mtd" aria-pressed="false">本月</button>
               <button type="button" data-nav-range="ytd" aria-pressed="false">本年</button>
             </div>
-            <div id="nav-modes" class="segments" role="group" aria-label="净值图表类型">
+            <div id="nav-modes" class="segments" role="group" aria-label="投资表现图表类型">
               <button type="button" data-nav-mode="line" aria-pressed="true">折线</button>
               <button type="button" data-nav-mode="day" aria-pressed="false">日 K</button>
               <button type="button" data-nav-mode="week" aria-pressed="false">周 K</button>
@@ -154,7 +155,7 @@
             <p id="nav-history-summary" class="nav-history-summary"></p>
             <div id="nav-history-readout" class="chart-readout" aria-live="polite"></div>
           </div>
-          <div id="nav-history-chart" class="chart" tabindex="0" role="group" aria-label="组合净值图，使用左右方向键查看估值"></div>
+          <div id="nav-history-chart" class="chart" tabindex="0" role="group" aria-label="投资表现图，使用左右方向键查看估值"></div>
           <p id="nav-history-chart-empty" class="chart-empty" hidden>当前区间没有可用的 K 线，请切换到折线或扩大区间。</p>
           <div class="chart-bottom"><span id="nav-history-dates"></span><span id="nav-history-unit"></span></div>
           <details class="work-method nav-history-details">
@@ -162,7 +163,7 @@
             <div class="work-table-wrap"><table class="work-table" id="nav-history-table"></table></div>
           </details>
         </div>
-        <p class="work-note" id="nav-history-method">账户市值包含出入金，投资回撤按单位净值计算。</p>
+        <p class="work-note" id="nav-history-method">收益率和净损益均剔除外部出入金。</p>
       </section>
       <div class="work-stack" id="portfolio-details">
         <div class="layout-grid">
