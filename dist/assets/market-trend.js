@@ -20,19 +20,26 @@ function movingAverages(rows, windows = trendWindows) {
   }))]));
 }
 
-function trendReading(data, quote) {
+function trendReading(data, quote, displayQuote=quote) {
   const rows = data?.rows ?? [];
   const settled = rows.at(-1);
   if (!settled) return {rows, values: {}, price: null, date: null, time: null, averages: new Map()};
   if (!trendCalculations.has(rows)) trendCalculations.set(rows, movingAverages(rows));
   const averages = trendCalculations.get(rows);
-  // Only compare a live price in the session for which the feed verified the adjustment basis.
+  // Append only verified regular-session points to the adjusted daily chart.
   const sameBasis = quote?.date === data.basisDate && quote.date >= settled[0] && quote.price > 0
     && !(quote.date === settled[0] && Number.isFinite(quote.sessionEnd) && quote.time < quote.sessionEnd - 60000);
   const trade = sameBasis && quote.date > settled[0] ? quote : null;
   const active = trade ? [...rows, [trade.date, trade.price, trade.open, trade.high, trade.low, trade.time]] : rows;
-  return {rows: active, averages, values: averages.get(settled[0]), price: trade?.price ?? settled[1],
-    date: trade?.date ?? settled[0], closedOn: settled[0], time: trade?.time ?? null};
+  const live = displayQuote?.date>=settled[0] && displayQuote.price>0 && Number.isFinite(displayQuote.time) ? displayQuote : null;
+  const extended = ["pre","post","overnight"].includes(live?.session);
+  const referenceDate = live?.referenceDate;
+  const previous = !live ? settled : extended
+    ? rows.findLast(row=>referenceDate ? row[0]<=referenceDate : live.session==="pre" ? row[0]<live.date : row[0]<=live.date)
+    : rows.findLast(row=>row[0]<live.date);
+  const previousPrice = referenceDate>settled[0] && live.previous>0 ? live.previous : previous?.[1] ?? live?.previous;
+  return {rows:active,averages,values:averages.get(settled[0]),price:live?.price ?? settled[1],
+    previousPrice,livePrice:live?.price ?? null,date:live?.date ?? settled[0],closedOn:settled[0],time:live?.time ?? null,live};
 }
 
 function trendState({price, values}) {
@@ -91,22 +98,33 @@ function fetchTrendHistory(symbol, force = false) {
 }
 
 function renderTrendValues(target, reading, windows, format) {
-  target.replaceChildren(...windows.map(size => {
-    const item = document.createElement("div");
-    const name = document.createElement("dt");
-    const value = document.createElement("dd");
-    const change = document.createElement("small");
+  const table = document.createElement("table");
+  table.className = "trend-comparison";
+  const header = table.createTHead().insertRow();
+  for (const label of ["指标","均线","前收距离","实时距离"]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const size of windows) {
+    const row = body.insertRow();
+    const name = document.createElement("th");
     const average = reading.values[size];
-    const gap = average > 0 ? (reading.price / average - 1) * 100 : NaN;
-    item.style.setProperty("--trend-color", trendColors[size]);
+    name.scope = "row";
+    name.style.setProperty("--trend-color", trendColors[size]);
     name.textContent = trendLabel(size);
-    value.textContent = format(average);
-    change.textContent = Number.isFinite(gap) ? percentage(gap) : "—";
-    change.className = direction(gap);
-    value.append(change);
-    item.append(name, value);
-    return item;
-  }));
+    row.append(name);
+    row.insertCell().textContent = format(average);
+    for (const reference of [reading.previousPrice,reading.livePrice]) {
+      const gap = reference>0 && average>0 ? (reference / average - 1) * 100 : NaN;
+      const cell = row.insertCell();
+      cell.textContent = Number.isFinite(gap) ? percentage(gap) : "—";
+      cell.className = direction(gap);
+    }
+  }
+  target.replaceChildren(table);
 }
 
 function initTrendSwitches(target, windows, onChange) {

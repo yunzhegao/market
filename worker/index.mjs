@@ -496,6 +496,87 @@ function equitySession(meta, stamp, period, regularTime) {
   return clock < 570 ? "pre" : clock > 960 ? "post" : clock === 960 ? "close" : "regular";
 }
 
+const frameworkExtendedCache = new Map();
+const easternMinute = stamp => {
+  const {hour,minute} = Object.fromEntries(eastParts.formatToParts(stamp).map(({type,value})=>[type,value]));
+  return Number(hour)*60+Number(minute);
+};
+
+function frameworkOvernightWindow(now) {
+  const minute = easternMinute(now);
+  if (minute>=240 && minute<1200) return null;
+  const day = Date.parse(dayOf(now)+"T00:00:00Z") - (minute<240 ? 86400000 : 0);
+  if (new Date(day).getUTCDay()>4) return null;
+  return [eastWallTime(day+20*3600000),eastWallTime(day+28*3600000)];
+}
+
+function overnightNumber(html,field) {
+  const tag = html.match(new RegExp('<fin-streamer\\b(?=[^>]*\\bdata-field=["\']'+field+'["\'])[^>]*>',"i"))?.[0];
+  const streamed = tag?.match(/\bdata-value=["']([\d.,]+)["']/i)?.[1];
+  const embedded = html.match(new RegExp('"'+field+'"\\s*:\\s*(?:\\{\\s*"raw"\\s*:\\s*)?([\\d.]+)'))?.[1];
+  return price(streamed ?? embedded);
+}
+
+function frameworkOvernightQuote(html,window,now) {
+  const source = html.replaceAll("&quot;",'"').replaceAll("&nbsp;"," ").replaceAll('\\"','"');
+  const isBoats = /BOATS Real Time Price/i.test(source);
+  const printed = isBoats && source.match(/Overnight:\s*(?:<[^>]+>\s*)*(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)\s*(EST|EDT)/i);
+  const headline = printed && source.match(/\bdata-testid=["']qsp-post-price["'][^>]*>\s*(?:<[^>]+>\s*)*([\d.,]+)/i)?.[1];
+  const value = overnightNumber(source,"overnightMarketPrice") ?? price(headline);
+  const rawTime = overnightNumber(source,"overnightMarketTime");
+  let time = rawTime > 1e12 ? rawTime : rawTime*1000;
+  if (!finite(time) && printed) {
+    const [,hour,minute,seconds,half] = printed;
+    const clock = (Number(hour)%12+(half.toUpperCase()==="PM" ? 12 : 0))*60+Number(minute);
+    const sessionDay = Date.parse(dayOf(window[0])+"T00:00:00Z") + (clock<240 ? 86400000 : 0);
+    time = eastWallTime(sessionDay+clock*60000+Number(seconds)*1000);
+    if (now-time>90*60000) return null;
+  }
+  if (!(value>0) || !(time>=window[0] && time<window[1] && time<=now+60000)) return null;
+  return {price:value,time,session:"overnight",source:"yahoo-boats"};
+}
+
+function frameworkChartExtended(chart,now) {
+  const meta = chart?.meta ?? {};
+  if (meta.exchangeTimezoneName!=="America/New_York" || !Array.isArray(chart?.indicators?.quote?.[0]?.close)) return null;
+  const bar = last(yahooRows(chart));
+  if (!(bar?.[1]>0) || bar[0]<=meta.regularMarketTime*1000 || bar[0]>now+60000) return null;
+  const minute = easternMinute(bar[0]);
+  const period = regularPeriod(meta,bar[0]);
+  const pre = minute>=240 && (period ? bar[0]<period.start*1000 : minute<570);
+  const post = minute<1200 && (period ? bar[0]>period.end*1000 : minute>960);
+  if (!pre && !post) return null;
+  return {price:bar[1],time:bar[0],session:pre ? "pre" : "post",source:"yahoo"};
+}
+
+async function frameworkExtended(symbol) {
+  const now = Date.now();
+  const saved = frameworkExtendedCache.get(symbol);
+  if (saved?.until>now) return saved.request;
+  const request = (async ()=>{
+    const window = frameworkOvernightWindow(now);
+    const overnight = window ? upstream("https://finance.yahoo.com/quote/"+symbol+"/","text",{Accept:"text/html"})
+      .then(html=>frameworkOvernightQuote(html,window,now)).catch(()=>null) : null;
+    let chart;
+    for (const host of yahooHosts) {
+      chart = await yahooSymbolChart(symbol,host,"1m","1d",true).catch(()=>null);
+      if (chart?.meta?.regularMarketPrice>0) break;
+    }
+    const latter = await overnight;
+    const chartQuote = chart ? frameworkChartExtended(chart,now) : null;
+    const reading = latter && (!chartQuote || latter.time>chartQuote.time) ? latter : chartQuote;
+    if (!reading) return null;
+    const meta = chart?.meta ?? {};
+    const closeTime = meta.regularMarketTime*1000;
+    const hasReference = meta.regularMarketPrice>0 && finite(closeTime) && closeTime<=reading.time;
+    return {...reading,date:dayOf(reading.time),
+      previous:hasReference ? meta.regularMarketPrice : null,
+      referenceDate:hasReference ? dayOf(closeTime) : null};
+  })();
+  frameworkExtendedCache.set(symbol,{until:now+20000,request});
+  return request;
+}
+
 const adrTicker = /^[A-Z][A-Z0-9.-]{0,14}$/;
 const isinFormat = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 const adrPrograms = new Map();
@@ -1108,6 +1189,11 @@ export default {
       if (!symbol || !worldSymbol.test(symbol)) return Response.json({error:"symbol"}, {status:400, headers});
       const history = await adjustedHistory(symbol);
       return Response.json({history}, {status:history ? 200 : 503, headers});
+    }
+    if (scope === "extended") {
+      const symbol = url.searchParams.get("symbol");
+      if (!focusEtfs.includes(symbol)) return Response.json({error:"symbol"},{status:400,headers});
+      return Response.json({symbol,quote:await frameworkExtended(symbol)},{headers});
     }
     if (scope === "context") {
       const [other, breadth] = await Promise.all([

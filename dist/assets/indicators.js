@@ -248,12 +248,15 @@ function renderDetail() {
     const end = last(rows);
     Object.assign(model, {rows, date:end?.[0], value:end?.[1], before:previous(rows), move:pct(end?.[1],previous(rows))});
   }
+  const latest = latestFocusQuote(key,model.quote);
+  const extended = latest && Object.hasOwn(extendedLabels,latest.session) ? latest : null;
+  const move = extended ? pct(extended.price,previousClose(key,extended)) : model.move;
   htmlText("indicator-title", title);
   htmlText("indicator-description", description);
-  htmlText("indicator-value", detailValue(key, model.value));
-  highlight("indicator-change", moveLabel(key, model.move), model.move);
+  htmlText("indicator-value", detailValue(key,extended?.price ?? model.value));
+  highlight("indicator-change",moveLabel(key,move),move);
   const meta = byId("indicator-meta");
-  meta.textContent = modelTime(key, model);
+  meta.textContent = extended ? quoteTime(extended) : modelTime(key,model);
   const age = document.createElement("span");
   age.className = "data-age";
   setAge(age, model.date, model.time);
@@ -265,14 +268,14 @@ function renderDetail() {
   const live = model.quote ?? (key === "BREADTH" && finite(model.time)
     ? {date: model.date, price: model.value, time: model.time, bars: model.bars} : null);
   const supportsTrend = !observed && key !== "BREADTH";
-  const reading = supportsTrend ? trendReading(trendHistory.get(key), live) : null;
+  const reading = supportsTrend ? trendReading(trendHistory.get(key),live,extended ?? live) : null;
   const adjusted = Boolean(reading?.rows.length);
   const intraday = range === "day" || range === "5";
   byId("indicator-trend").hidden = !supportsTrend;
   byId("indicator-trend-switches").hidden = intraday || !adjusted;
   if (supportsTrend) {
     renderTrendValues(byId("indicator-trend-values"), reading, trendWindows, value => detailValue(key, value));
-    htmlText("indicator-trend-note", adjusted ? trendState(reading) + " · 价格 " + reading.date + (reading.time ? " 报价" : " 收盘")
+    htmlText("indicator-trend-note", adjusted ? trendState(reading) + (reading.live ? " · "+quoteTime(reading.live) : "")
       + " · 均线截至 " + reading.closedOn : "复权日线暂不可用");
   }
   const dailyRows = adjusted ? reading.rows : observed ? model.rows : withDailyQuote(model.rows, live);
@@ -326,6 +329,7 @@ async function openDetail(key) {
   detailDialog.showModal();
   renderDetail();
   if (!canFetchMarket || contextKeys.has(key)) return;
+  fetchFocusExtended(key);
   if (!observationKeys.has(key) && key !== "BREADTH") {
     const trend = fetchTrendHistory(key).then(() => {
       if (controller.signal.aborted) return;
@@ -384,6 +388,9 @@ byId("trend-lookup").addEventListener("submit", event => {
   openDetail(symbol);
 });
 document.addEventListener("market-refreshed", refreshDetailChart);
+document.addEventListener("framework-extended",event=>{
+  if (detailDialog.open && detailView.key===event.detail) renderDetail();
+});
 for (const button of rangeButtons) {
   button.addEventListener("click", () => {
     detailView.range = button.dataset.detailRange;
