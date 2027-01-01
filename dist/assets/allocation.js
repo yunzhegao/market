@@ -10,10 +10,11 @@ let allocationCurrency;
 
 function allocationRollup(rows) {
   const value = rows.reduce((total,row)=>total+(row.marketValue||0),0);
-  const known = rows.filter(row=>fnum(row.totalImpact) && fnum(row.previousValue));
+  const eligible = rows.filter(attributionAsset);
+  const known = eligible.filter(row=>fnum(row.totalImpact) && fnum(row.previousValue));
   const base = sum(known,"previousValue");
   const impact = sum(known,"totalImpact");
-  return {value,impact,rate:base>0 ? impact/base*100 : null, partial:known.length!==rows.length};
+  return {value,impact,rate:base>0 ? impact/base*100 : null, partial:known.length!==eligible.length};
 }
 
 function overviewAllocation(values) {
@@ -154,7 +155,7 @@ function drawAllocation() {
     renderAllocationPanel(panel,data,compare);
     return panel;
   }));
-  by("allocation-note").textContent = "内圈为分类，外圈为持仓。涨跌和变动贡献按 "+allocationCurrency+" 计算，含汇率影响。"
+  by("allocation-note").textContent = "内圈为分类，外圈为持仓。涨跌和变动贡献按 "+allocationCurrency+" 计算，排除现金和 BOXX。"
     +(by("allocation-exclude-cash").checked?" 已排除账面现金及现金替代。":"");
 }
 

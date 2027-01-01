@@ -191,6 +191,8 @@ function cashClass(row) {
   return row.bucket === "reserve" ? "equivalent" : null;
 }
 
+const attributionAsset = row => row.kind !== "cash" && row.symbol !== "BOXX";
+
 function isEquityFund(row) {
   return row.kind === "etf" && ["core","tech","bank","equity"].includes(row.bucket);
 }
@@ -199,7 +201,7 @@ function analyze(positions, state, rates, weights = state.weights) {
   const values = valueAssets(positions,state.base,rates);
   const valid = values.filter(row => numeric(row.marketValue));
   const nav = sum(valid,"marketValue");
-  const accounted = values.filter(row => numeric(row.totalImpact));
+  const accounted = values.filter(row => attributionAsset(row) && numeric(row.totalImpact));
   const individual = new Map(), exposure = new Map();
   const equityFunds = valid.filter(isEquityFund);
   const entry = key => {

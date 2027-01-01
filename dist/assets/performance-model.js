@@ -184,6 +184,7 @@ function performanceAttribution(rows,first,last,sectors) {
   for (let i=first+1;i<=last;i++) {
     const multiplier = rows[i-1].value/opening;
     for (const part of rows[i].parts) {
+      if (!attributionAsset(part.row)) continue;
       const label = performanceLabel(part.row);
       const contribution = multiplier*part.price;
       const fxContribution = multiplier*part.fx;
@@ -239,6 +240,7 @@ function performanceRisk(rows,benchmark,drawdown,annualRate=null) {
   const lots = new Map();
   for (const [i,step] of rows.slice(1).entries()) {
     for (const part of step.parts) {
+      if (!attributionAsset(part.row)) continue;
       if (!lots.has(part.key)) lots.set(part.key,{key:part.key,label:performanceLabel(part.row),weights:0,contribution:Array(observations).fill(0)});
       const lot = lots.get(part.key);
       lot.weights += part.weight;

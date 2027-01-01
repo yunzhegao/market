@@ -58,6 +58,13 @@ function realRiskBudget(series, limit, shock, exposure) {
     newExposure:Math.max(0, surplus / shock), lossShortfall:Math.max(0, -surplus)};
 }
 
+function stressScenarioDrawdowns(row,before,after,series) {
+  const nav = before?.nav;
+  const project = (value,impact) => series?.state==="ready" && nav>0 && value>0 && fnum(impact)
+    ? Math.max(-1,Math.min(0,(1+series.latest.drawdown)*(value+impact)/nav-1)) : null;
+  return {before:project(nav,row.before),after:project(after?.nav,row.after)};
+}
+
 function realRiskFields() {
   return Object.fromEntries(["limit","shock","exposure","add"].map(key => [key, by("real-budget-" + key)]));
 }

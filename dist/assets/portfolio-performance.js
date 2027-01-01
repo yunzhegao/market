@@ -53,8 +53,8 @@ const performanceRiskMetrics = [
 ];
 const performanceRiskDefinitions = [
   ...performanceRiskMetrics.map(([,label,,meaning])=>[label,meaning]),
-  ["持仓波动风险贡献","单项持仓每期收益贡献与组合收益的协方差，除以组合收益方差。合计约 100%，负值表示该项在此区间分散了部分波动。"],
-  ["持仓相关性矩阵","按选定账户的当前持仓列出全部资产。采用所选区间内可对齐的复权收益和汇率计算 Pearson 相关系数，每对至少 60 个日收益或 12 个完整周收益。"],
+  ["持仓波动风险贡献","单项持仓每期收益贡献与组合收益的协方差，除以组合收益方差。现金和 BOXX 的贡献省略，负值表示该项分散了部分波动。"],
+  ["持仓相关性矩阵","按账户列出当前持仓，排除现金和 BOXX。采用所选区间内可对齐的复权收益和汇率计算 Pearson 相关系数，每对至少需 60 个日收益或 12 个完整周收益。"],
 ];
 const performancePp = value => fnum(value) ? plus(value*100)+" pp" : "—";
 const performancePercent = value => fnum(value) ? fmt(value*100)+"%" : "—";
@@ -345,7 +345,7 @@ function currentRiskAssets({account,scenario}) {
   const positions = (report?.values ?? portfolio.positions).filter(row=>row.quantity>0 && (account===null || row.account===account));
   const assets = mergeAssets(positions);
   const nav = sum(assets,"marketValue");
-  return assets.map(row=>({...row,key:performanceKey(row),label:performanceLabel(row),
+  return assets.filter(attributionAsset).map(row=>({...row,key:performanceKey(row),label:performanceLabel(row),
     currentWeight:nav>0 && fnum(row.marketValue) ? row.marketValue/nav : null}))
     .sort((a,b)=>(b.currentWeight??-1)-(a.currentWeight??-1) || a.label.localeCompare(b.label));
 }
@@ -423,7 +423,7 @@ function renderRiskAnalysis() {
   by("risk-contribution-wrap").hidden = !contributions.length;
   const observations = risk?.observations ?? 0, threshold = performanceMinimum.ratios;
   const frame = observations>=threshold ? "" : " 波动风险贡献至少需要 "+threshold+" 期，当前 "+observations+" 期。";
-  by("risk-contribution-note").textContent = "当前权重按最新可用估值计算，历史贡献沿用所选区间的持仓口径。"+frame;
+  by("risk-contribution-note").textContent = "现金和 BOXX 的贡献省略。资金权重以组合市值为基准，历史贡献沿用所选区间的持仓口径。"+frame;
   table("risk-contribution",["持仓","当前资金权重","区间平均权重","区间波动风险占比"],contributions.map(row=>[
     td(esc(row.label)),td(performancePercent(row.currentWeight)),td(performancePercent(row.weight)),td(performancePercent(row.risk)),
   ]));
@@ -450,7 +450,7 @@ function renderRiskCorrelation() {
   by("risk-correlation-wrap").hidden = !labels.length;
   by("risk-correlation-note").textContent = labels.length ? (scenario ? "模拟持仓" : "当前持仓")+" "+labels.length+" 项 · 区间内 "+observations
     +(weekly ? " 个完整周，每对至少需 " : " 个日收益时点，每对至少需 ")+minimum+" 个共同样本。缺少样本或收益无波动时显示 —。"
-    : "所选账户暂无当前持仓。";
+    : "所选账户暂无现金和 BOXX 以外的持仓。";
   if (!labels.length) return;
   table("risk-correlation",["持仓",...labels],values.map((row,i)=>[
     '<th scope="row">'+esc(labels[i])+'</th>',...row.map((value,j)=>{
