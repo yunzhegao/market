@@ -293,7 +293,7 @@ function renderDetail() {
   for (const button of modeButtons) button.setAttribute("aria-pressed", String(button.dataset.detailMode === detailView.mode));
   const base = range === "day" && !observed ? model.before : null;
   const dailyLabel = observationKeys.has(key) ? "观测日" : generic ? "交易所当地交易日" : "美东交易日";
-  detailView.plot = drawPlot(detailChart, active, {candle: detailView.mode === "candle", base, dailyLabel, sessions,
+  detailView.plot = drawPlot(detailChart, active, {drawdown:key==="DRAWDOWN",candle: detailView.mode === "candle", base, dailyLabel, sessions,
     dayOffset: sessionOffset(key), history: range === "day" || sessions ? active : dailyRows, axisWidth: isEquityIndex(key) ? 65 : unit === "比率" ? 49 : 45,
     overlays: adjusted && !intraday ? trendOverlays(reading, active, detailView.mode === "candle") : [],
     axisFormat: value => decimal(unit === "bp" ? value * 100 : value, unit === "比率" ? 4 : unit === "bp" || unit === "分" ? 0 : 2)});

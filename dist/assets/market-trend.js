@@ -43,12 +43,17 @@ function trendReading(data, quote, displayQuote=quote) {
 }
 
 function trendState({price, values}) {
-  if (![20, 30, 50, 200].every(size => Number.isFinite(values[size]))) return "均线样本不足";
-  if (price >= values[20] && price >= values[30] && values[20] >= values[30] && values[30] >= values[50] && values[50] >= values[200]) return "多头排列";
-  if (price < values[20] && price < values[30] && values[20] <= values[30] && values[30] <= values[50] && values[50] <= values[200]) return "空头排列";
-  if (price >= values[20] && price >= values[30] && price >= values[50]) return price >= values[200] ? "中期修复" : "反弹至中期均线";
-  if (price >= values[20] || price >= values[30]) return "短线修复";
-  return price >= values[200] ? "年线上方调整" : "年线下方承压";
+  const levels=[price,...[20,30,50,200].map(n=>values[n])];
+  if (!levels.every(Number.isFinite)) return "均线样本不足";
+  const [p,short,month,mid,year]=levels;
+  if (Math.max(...levels)-Math.min(...levels)<=1e-10*Math.abs(p)) return "均线持平";
+  if (p>short && short>month && month>mid && mid>year) return "多头排列";
+  if (p<short && short<month && month<mid && mid<year) return "空头排列";
+  if (p>Math.max(short,month,mid,year)) return "高于 20、30、50、200 日线";
+  if (p<Math.min(short,month,mid,year)) return "低于 20、30、50、200 日线";
+  if (p>Math.max(short,month,mid)) return "高于中短期均线";
+  if (p<Math.min(short,month,mid)) return "低于中短期均线";
+  return p>year ? "年线上方" : p<year ? "年线下方" : "位于年线";
 }
 
 function trendRange(rows, range) {

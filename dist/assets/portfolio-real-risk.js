@@ -36,6 +36,9 @@ function reconciledRiskSeries(book, base) {
     const value = previous.value * change;
     if (!fnum(value) || !(value > 0)) return {state:"valuation", date};
     const point = {date, nav, flow, value};
+    // Equal highs and external transfers may leave a tiny rounding residual.
+    const tolerance=64*Number.EPSILON*peak.value;
+    if (Math.abs(point.value-peak.value)<=tolerance) point.value=peak.value;
     if (point.value >= peak.value) peak = point;
     point.drawdown = point.value / peak.value - 1;
     maxDrawdown = Math.min(maxDrawdown, point.drawdown);

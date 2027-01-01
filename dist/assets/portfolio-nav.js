@@ -310,12 +310,37 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
 
 // Only the reconciled book can establish investment performance. Quote-only days
 // belong to the market-value view and never extend the time-weighted series.
-// Evaluate before resetting the running peak. A completed recovery reads 100% on
-// the date the peak is regained. A new high without a preceding decline has no ratio.
-function navRecoveryRatio(current,peak,low,tolerance=0) {
-  if (current>=peak-tolerance) return peak-low>tolerance ? 1 : null;
-  if (current<=low+tolerance) return 0;
-  return (current-low)/(peak-low);
+// Track one independent cycle per measure. Snapshot the previous high and low
+// before updating the watermark so that the recovery day keeps its full history.
+function navCycle(cash) {
+  let high, low, highDate, lowDate, streak=0, ties=0;
+  const delta=(a,b)=>cash ? a-b : a/b-1;
+  return (value,date,eps)=>{
+    if (high===undefined) {
+      high=low=value;
+      highDate=lowDate=date;
+      return {state:"start",high,highDate,lowDate,drawdown:0,rebound:0,needed:0,ratio:null};
+    }
+    const above=value>high+eps, atHigh=value>=high-eps, finished=atHigh && low<high;
+    const reference=high, referenceDate=highDate;
+    streak=above ? streak+1 : 0;
+    ties=atHigh && !above && !finished ? ties+1 : 0;
+    if (!atHigh && value<low-eps) { low=value; lowDate=date; }
+    const atLow=!atHigh && value<=low+eps;
+    const ratio=finished ? 1 : atHigh ? null : atLow ? 0 : (value-low)/(high-low);
+    const state=finished ? (above?"breakout":"recovered") : above ? "record" : atHigh ? "flat"
+      : atLow ? (date===lowDate?"low":"lowTie") : "below";
+    const rebound=atLow || (atHigh && !finished) ? 0 : delta(atHigh?Math.max(value,high):value,low);
+    const cycleLowDate=lowDate;
+    if (atHigh) {
+      high=low=above ? value : high;
+      highDate=lowDate=date;
+    }
+    return {state,high,highDate,reference,referenceDate,streak,ties,
+      lowDate:finished?cycleLowDate:lowDate,ratio,rebound,
+      drawdown:atHigh?0:delta(value,high),needed:atHigh?0:delta(high,value),
+      advance:above?delta(value,reference):0};
+  };
 }
 
 function navRecoveryText(ratio) {
@@ -355,7 +380,7 @@ function navFlowWindow(book,series,base,range,now) {
   // Rebase returns and money at the selected opening. Drawdowns keep the full book's peak.
   const anchor=series.rows[first];
   const origin=series.rows[0];
-  let peak=origin, trough=origin, cashPeak=0, cashLow=0, cashPeakDate=origin.date, cashLowDate=origin.date;
+  const returns=navCycle(false), profits=navCycle(true);
   let lifetimeFlow=0, netFlow=0;
   // Include earlier observations in both high-water marks, even for short windows.
   // Each low is the lowest observation SINCE its own last peak, up to the cursor date.
@@ -363,27 +388,20 @@ function navFlowWindow(book,series,base,range,now) {
     const r=series.rows[i];
     if (i) lifetimeFlow+=r.flow;
     const profit=r.nav-origin.nav-lifetimeFlow;
-    const recoveryRatio=navRecoveryRatio(r.value,peak.value,trough.value);
-    if (r.value>=peak.value) { peak=r; trough=r; }
-    else if (r.value<trough.value) trough=r;
-    // Tolerate floating-point noise from offsetting flows without rounding currency amounts.
-    const epsilon=16*Number.EPSILON*Math.max(1,r.nav,origin.nav,Math.abs(lifetimeFlow),Math.abs(cashPeak));
-    const pnlRecoveryRatio=navRecoveryRatio(profit,cashPeak,cashLow,epsilon);
-    if (profit>=cashPeak-epsilon) {
-      cashPeak=Math.max(cashPeak,profit);
-      cashLow=cashPeak;
-      cashPeakDate=cashLowDate=r.date;
-    } else if (profit<cashLow) {
-      cashLow=profit; cashLowDate=r.date;
-    }
+    const returnCycle=returns(r.value,r.date,64*Number.EPSILON*r.value);
+    const profitCycle=profits(profit,r.date,64*Number.EPSILON*Math.max(1,r.nav,origin.nav,Math.abs(lifetimeFlow)));
+    // Rates shown in the context use the full history, regardless of the viewport.
+    for (const key of ["high","reference"]) if (fnum(returnCycle[key])) returnCycle[key]=returnCycle[key]/origin.value-1;
     if (i<first) continue;
     const prev=i>first ? series.rows[i-1] : null;
     const gross=prev && flows.get(r.date);
     if (prev) netFlow+=r.flow;
-    const row={...r,ledger:true,recoveryRatio,pnlRecoveryRatio,peakDate:peak.date,peakReturn:peak.value/origin.value-1,
-      troughDate:trough.date,rebound:r.value/trough.value-1,recoveryNeeded:peak.value/r.value-1,
-      pnlPeakDate:cashPeakDate,pnlPeak:cashPeak,pnlDrawdown:profit>=cashPeak-epsilon?0:profit-cashPeak,
-      pnlTroughDate:cashLowDate,pnlRebound:Math.abs(profit-cashLow)<=epsilon?0:profit-cashLow,
+    const row={...r,ledger:true,returnCycle,profitCycle,
+      recoveryRatio:returnCycle.ratio,pnlRecoveryRatio:profitCycle.ratio,
+      peakDate:returnCycle.highDate,peakReturn:returnCycle.high,drawdown:returnCycle.drawdown,
+      troughDate:returnCycle.lowDate,rebound:returnCycle.rebound,recoveryNeeded:returnCycle.needed,
+      pnlPeakDate:profitCycle.highDate,pnlPeak:profitCycle.high,pnlDrawdown:profitCycle.drawdown,
+      pnlTroughDate:profitCycle.lowDate,pnlRebound:profitCycle.rebound,
       cumulativeReturn:r.value/anchor.value-1,cumulativePnl:r.nav-anchor.nav-netFlow,
       rebuilt:rebuilt.has(r.date),flow:prev?r.flow:0,
       deposits:gross?.deposits??0,withdrawals:gross?.withdrawals??0,
@@ -404,8 +422,8 @@ function navFlowWindow(book,series,base,range,now) {
     summary:{opening:opening.nav,closing:last.nav,deposits:sum("deposits"),withdrawals:sum("withdrawals"),
       netDeposits,pnl:last.cumulativePnl,totalReturn:last.cumulativeReturn,
       recoveryRatio:last.recoveryRatio,pnlRecoveryRatio:last.pnlRecoveryRatio,
-      drawdown:last.drawdown,maxDrawdown:rows.slice(1).reduce((m,r)=>Math.min(m,r.drawdown),0),
-      pnlDrawdown:last.pnlDrawdown,maxPnlDrawdown:rows.slice(1).reduce((m,r)=>Math.min(m,r.pnlDrawdown),0),
+      drawdown:last.drawdown,maxDrawdown:rows.reduce((m,r)=>Math.min(m,r.drawdown),0),
+      pnlDrawdown:last.pnlDrawdown,maxPnlDrawdown:rows.reduce((m,r)=>Math.min(m,r.pnlDrawdown),0),
       rebuilt:rows.some(row=>row.rebuilt)}};
   return result;
 }
@@ -494,26 +512,39 @@ function navCashDrawdown() {
 }
 
 // Recalculate the explanatory strip for the selected observation, never from future rows.
+const navCycleNames={start:"期初基准",record:"创历史新高",flat:"与前高持平",recovered:"重回前高",
+  breakout:"收复并创新高",low:"本轮新低",lowTie:"再触本轮低点",below:"回撤中"};
+
 function showDrawdownContext(r) {
   const cash=navCashDrawdown(), base=portfolio.base;
-  const peakDate=cash?r.pnlPeakDate:r.peakDate;
-  const lowDate=cash?r.pnlTroughDate:r.troughDate;
-  const atPeak=(cash?r.pnlDrawdown:r.drawdown)===0;
+  const c=cash?r.profitCycle:r.returnCycle;
   const unit=v=>cash?navNumber("pnl",v)+" "+base:navNumber("return",100*v);
-  const peak=unit(cash?r.pnlPeak:r.peakReturn);
-  const rebound=unit(cash?r.pnlRebound:r.rebound);
-  const gap=unit(cash?-r.pnlDrawdown:r.recoveryNeeded);
-  const ratio=cash?r.pnlRecoveryRatio:r.recoveryRatio;
-  const cells=[
-    [cash?"累计净损益前高":"累计收益率前高",peak,peakDate],
-    ["本轮低点",atPeak?"—":lowDate,atPeak?"当前位于高点":"截至 "+r.date],
-    [cash?"从低点回升":"从低点反弹",atPeak?"—":rebound,atPeak?"暂无回撤":"自 "+lowDate+" 起"],
-    [cash?"回到前高还需赚":"回到前高还需涨",gap,atPeak?"已达前高":"相对 "+r.date],
-    ["回撤修复比例",navRecoveryText(ratio),fnum(ratio)?null:"暂无回撤"]
-  ];
-  by("nav-dd-context").innerHTML=cells.map(([title,value,note])=>
-    '<div><dt>'+esc(title)+'</dt><dd>'+esc(value)+'</dd><dd class="work-note">'+
-      (note===null ? '<progress aria-label="回撤修复比例" max="1" value="'+ratio+'"></progress>' : esc(note))+
+  const title=cash?"累计净损益":"累计收益率";
+  const dates=r.date+" 相对 "+c.referenceDate;
+  const status=["当前状态",navCycleNames[c.state],r.date];
+  const high=[title+"高点",unit(c.high),c.highDate];
+  let cells;
+  if (c.state==="start") {
+    cells=[status,[title,unit(c.high),"首个估值点"]];
+  } else if (c.ratio===null) {
+    cells=[status,high,["上次高点",unit(c.reference),c.referenceDate],
+      [cash?"较上次高点增加":"较上次高点涨幅",unit(c.advance),dates],
+      c.streak ? ["连续创新高",c.streak+" 期","按估值记录统计"] : ["连续持平",c.ties+" 期","按估值记录统计"]];
+  } else {
+    const done=c.ratio===1;
+    const gap=done ? [c.state==="breakout"?"超过前高":"重回前高用时",
+      c.state==="breakout"?unit(c.advance):((navCutoff(r.date)-navCutoff(c.referenceDate))/navDayMs)+" 天",dates]
+      : [cash?"回到前高还需赚":"回到前高还需涨",unit(c.needed),dates];
+    cells=[[title+"前高",unit(c.reference),c.referenceDate],
+      ["本轮低点",c.lowDate,"截至 "+r.date],
+      [cash?"从低点回升":"从低点反弹",unit(c.rebound),"自 "+c.lowDate+" 起"],
+      gap,["回撤修复比例",navRecoveryText(c.ratio),null]];
+  }
+  const panel=by("nav-dd-context");
+  panel.dataset.state=c.state;
+  panel.innerHTML=cells.map(([label,value,note])=>
+    '<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd><dd class="work-note">'+
+      (note===null ? '<progress aria-label="回撤修复比例" max="1" value="'+c.ratio+'"></progress>' : esc(note).replace(/\d{4}-\d{2}-\d{2}/g,"<time>$&</time>"))+
       '</dd></div>').join("");
 }
 
@@ -534,7 +565,8 @@ function showNavPoint() {
   }
   if (metric==="dd") {
     const cash=navCashDrawdown();
-    el.append((cash?r.pnlDrawdown:r.drawdown)===0?" · 位于高点":" · 前高 "+(cash?r.pnlPeakDate:r.peakDate));
+    const cycle=cash?r.profitCycle:r.returnCycle;
+    el.append(" · "+navCycleNames[cycle.state]+(cycle.ratio!==null?" · 前高 "+cycle.referenceDate:""));
     showDrawdownContext(r);
     return;
   }
@@ -590,12 +622,17 @@ function drawNavPlot(rows, from, to, base) {
   const candle = mode!=="line", weekly = mode==="week";
   const target = by("nav-history-chart");
   const dateLabel = at => navDate(at).slice(5).replace("-","/");
-  const timeAxis = weekly ? navWeekAxis(from,to,dateLabel) : {timeDomain:[navCutoff(from),navCutoff(to)],timeLabel:dateLabel};
+  const timeAxis = weekly ? navWeekAxis(from,to,dateLabel) : {timeDomain:[navCutoff(from),navCutoff(to)],timeLabel:dateLabel,
+    timeTicks:limit=>{
+      const n=Math.min(limit,rows.length);
+      return Array.from({length:n},(_,i)=>navCutoff(rows[n===1?0:Math.round(i*(rows.length-1)/(n-1))].date));
+    }};
   const previousDay = market && !rows[0].ledger && mode==="day" ? navDay(portfolio.navHistory,navDate(navCutoff(from)-navDayMs)) : null;
   const prior = previousDay ? navSavedPoints(base,[previousDay])[0] : null;
   target.hidden = false;
+  target.classList.toggle("nav-no-dip",dd && rows.every(r=>r.value===0));
   navView.plot = drawMarketPlot(target,navPlotRows(rows,mode,prior),{
-    ...timeAxis,...(market?{}:{base:0}),candle,candleSlot:weekly?navWeekMs:navDayMs,
+    ...timeAxis,drawdown:dd,ddCurrency:axisMetric==="pnl",...(market?{}:{base:0}),candle,candleSlot:weekly?navWeekMs:navDayMs,
     axisLabel:row=>dateLabel(row[0]),axisFormat:value=>market ? navAxis.format(value)
       : axisMetric==="pnl" ? (Math.abs(value)>=10000?navAxis.format(value):fmt(value)) : fmt(value)+"%",axisWidth:70,
     estimated:row=>row[5].estimated,breakLine:navPointBreak,quietCursor:true,
@@ -608,7 +645,7 @@ function drawNavPlot(rows, from, to, base) {
     formatDelta:market ? (value,before)=>"市值变动 "+plus(value-before) : null,
   });
   const plot=navView.plot;
-  if (plot && !market) navPerformanceTicks(target,plot,axisMetric);
+  if (plot && !market && !dd) navPerformanceTicks(target,plot,axisMetric);
   if (plot && !candle) {
     const svg=target.querySelector("svg");
     plot.points.forEach((row,index)=>{
@@ -642,7 +679,7 @@ function initNavChart() {
       if (navView[field]===value && (field!=="metric" || navView.activeMetric===value)) return;
       navView[field] = value;
       if (field==="range") saveAnalysisPreference("navRange",value);
-      navView.selected = null;
+      if (field!=="ddunit") navView.selected = null;
       for (const option of buttons) option.setAttribute("aria-pressed",String(selectedValue(option)===value));
       renderNavHistory(portfolio.base,demo);
     });
@@ -696,7 +733,7 @@ function renderNavHistory(base, isDemo) {
     pnl:"累计净损益 ＝ 当前市值 − 区间期初市值 − 累计净入金。包括持仓浮盈浮亏，账户之间互转不计入出入金。",
     dd:(cash?"金额回撤为累计净损益减去此前最高累计净损益，已扣除外部净入金。"
       :"百分比回撤衡量剔除出入金后，组合从历史高点下跌的比例。")
-      +" 修复比例表示从本轮低点收复的跌幅占比，低点为 0%，重回前高时为 100%。切换区间保留此前高点，仅使用所选日期及之前的记录。",
+      +" 两种模式各自从首条记录追踪高点，同高取最近一次。切换区间保留此前高点。修复比例在本轮低点为 0%，首次收复时为 100%。无回撤时显示高点状态。",
     market:"账户市值包含出入金。记录覆盖期外按新加坡时间 06:00 的可用行情估值，虚线表示按持仓回算。"
   };
   by("nav-history-method").textContent=guidance[metric]

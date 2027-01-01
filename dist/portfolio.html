@@ -15,15 +15,15 @@
   <script defer src="./assets/portfolio-model.js?v=667769c985700e"></script>
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
   <script defer src="./assets/allocation.js?v=ab939cacce1eae"></script>
-  <script defer src="./assets/market-plot.js?v=8e6dbd940d492b"></script>
-  <script defer src="./assets/portfolio-nav.js?v=c1572793bb0a19"></script>
+  <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
+  <script defer src="./assets/portfolio-nav.js?v=a67f39bb70cf9a"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
-  <script defer src="./assets/performance-model.js?v=753c0b2e4f541a"></script>
-  <script defer src="./assets/portfolio-performance.js?v=fe4224553bfd67"></script>
+  <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
+  <script defer src="./assets/portfolio-performance.js?v=c880397f15efad"></script>
   <script defer src="./assets/portfolio-analysis.js?v=60de192cb3aaa7"></script>
   <script defer src="./assets/portfolio-journal.js?v=bafc2129fbf61d"></script>
   <script defer src="./assets/portfolio-targets.js?v=11498c0d8859ef"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=d0a9f8358e2a2f"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=528a064ef53b3a"></script>
   <script defer src="./assets/portfolio.js?v=527bf07031ee66"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
   <style>
@@ -37,10 +37,14 @@
     #nav-dd-context progress::-webkit-progress-bar{background:var(--line)}
     #nav-dd-context progress::-webkit-progress-value{background:var(--accent);border-radius:1rem}
     #nav-dd-context progress::-moz-progress-bar{background:var(--accent);border-radius:1rem}
-    @media(max-width:840px){
+    #nav-history-chart.nav-no-dip{height:108px}
+    #nav-dd-context time{white-space:nowrap}
+    #nav-dd-context[data-state=start]{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #nav-dd-context .work-note{word-break:keep-all;overflow-wrap:normal}
+    @media(max-width:1080px){
       #nav-dd-context{grid-template-columns:repeat(2,minmax(0,1fr))}
       #nav-dd-context div:nth-child(odd){border:0}
-      #nav-dd-context div:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center}
+      #nav-dd-context:not([data-state=start]) div:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center}
       #nav-dd-context div:last-child dd.work-note{grid-column:1/-1}
     }
   </style>

@@ -298,8 +298,15 @@ function focusDrawdown() {
 }
 
 function renderContext() {
-  const {value} = focusDrawdown();
-  highlight("spym-drawdown", percentage(value), value);
+  const {value,price,high,date,rows} = focusDrawdown();
+  let label=percentage(value);
+  if (value===0 && high) {
+    const previousHigh=rollingHigh(rows.filter(r=>r[0]<date),date);
+    if (price>high[1]) label="高于收盘高点";
+    else if (high[0]===date && previousHigh && price>previousHigh[1]) label="收盘新高";
+    else label="位于收盘高点";
+  }
+  highlight("spym-drawdown",label,value);
   for (const size of [50, 200]) {
     const data = state.context["BREADTH" + size];
     const rows = data?.rows || [];

@@ -213,7 +213,7 @@ function drawPerformancePlot() {
   const points = rows.map((row,i)=>[navCutoff(row.date),primary[i]*100]);
   performanceView.drawdownPaths = {};
   performanceView.plot = drawMarketPlot(target,points,{
-    base:0,quietCursor:true,axisWidth:60,axisFormat:value=>fmt(value,1)+(excess?" pp":"%"),
+    base:0,drawdown,quietCursor:true,axisWidth:60,axisFormat:value=>fmt(value,1)+(excess?" pp":"%"),
     axisLabel:row=>navDate(row[0]).slice(5).replace("-","/"),
     overlays:excess ? [] : Object.entries(comparisons).filter(([key,series])=>visible.has(key)&&series).map(([key,series])=>{
       const {label,color} = performanceBenchmarks[key];
@@ -296,7 +296,7 @@ function renderPerformanceAttribution(result,drawdown,benchmark,base) {
   ]));
   const top = rows => rows.filter(([,value])=>fnum(value) && Math.abs(value)>1e-8)
     .sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,6);
-  const empty = available ? "区间内没有可绘制的回撤贡献。" : "此区间未出现回撤。";
+  const empty = available ? "区间内没有可绘制的回撤贡献。" : "本区间没有回撤，下表列出收益贡献。";
   by("performance-asset-bars").innerHTML = signedBars(top(items.map(row=>[row.label,row.drop])),performancePp,empty);
   by("performance-sector-bars").innerHTML = signedBars(top(sectorItems.map(([label,,drop])=>[label,drop])),performancePp,empty);
   return {total,loss};

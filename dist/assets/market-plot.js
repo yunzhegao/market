@@ -16,7 +16,7 @@ const hasOHLC = row => row.slice(2, 5).length === 3 && row.slice(2, 5).every(Num
 
 function drawMarketPlot(target, rows, {candle = false, base, history = rows, pointLabel = row => String(row[0]), axisLabel = pointLabel,
   sessionDay, sessionLabel, axisFormat = String, axisWidth = 38, timeDomain, timeLabel, timeTicks, candleSlot,
-  estimated = () => false, breakLine = () => false, quietCursor = false, comparison, formatDelta, overlays = []} = {}) {
+  estimated = () => false, breakLine = () => false, quietCursor = false, comparison, formatDelta, overlays = [], drawdown=false, ddCurrency=false} = {}) {
   const points = candle ? rows.filter(hasOHLC) : rows;
   if (!points.length) {
     target.replaceChildren();
@@ -35,14 +35,24 @@ function drawMarketPlot(target, rows, {candle = false, base, history = rows, poi
   const values = points.flatMap(r => candle ? [r[3], r[4]] : [r[1]]);
   for (const overlay of overlays) values.push(...overlay.values.filter(Number.isFinite));
   if (Number.isFinite(base)) values.push(base);
-  const {low, high, y} = priceScale(values, top, bottom);
-  const grid = Array.from({length: height < 110 ? 3 : 5}, (_, i) => {
-    const intervals = height < 110 ? 2 : 4;
-    const level = high - i * (high - low) / intervals;
+  // Drawdowns are never positive. A flat path has just one labelled zero.
+  const depth=drawdown ? Math.max(0,-Math.min(...values)) : 0;
+  const intervals=height<110 ? 2 : 4;
+  const raw=depth/intervals, power=10**Math.floor(Math.log10(raw||1));
+  const niceTick=([1,1.25,1.5,2,2.5,3,4,5,6,7.5,8,10].find(n=>n*power>=raw) || 10)*power;
+  const tick=!ddCurrency && depth<=100 ? Math.min(niceTick,100/intervals) : niceTick;
+  const {low, high, y} = drawdown
+    ? {low:-tick*intervals,high:0,y:v=>depth ? top+3-v/(tick*intervals)*(bottom-top-3) : (top+bottom)/2}
+    : priceScale(values, top, bottom);
+  const grid = Array.from({length:drawdown && !depth ? 1 : intervals+1}, (_, i) => {
+    const level = drawdown ? (i ? -tick*i : 0) : high - i * (high - low) / intervals;
+    const digits=Math.max(0,Math.min(8,2-Math.floor(Math.log10(tick))));
+    const label=drawdown ? (ddCurrency && Math.abs(level)>=10000 ? axisFormat(level) :
+      level.toLocaleString("en-US",{maximumFractionDigits:digits})+(ddCurrency?"":"%")) : axisFormat(level);
     const pos = y(level).toFixed(2);
-    return '<line x1="' + left + '" x2="' + right + '" y1="' + pos + '" y2="' + pos + '" stroke="var(--line)"/><text x="' + (right + 6) + '" y="' + (Number(pos) + 4) + '" ' + axisStyle + '>' + axisFormat(level) + '</text>';
+    return '<line x1="' + left + '" x2="' + right + '" y1="' + pos + '" y2="' + pos + '" stroke="var(--line)"/><text x="' + (right + 6) + '" y="' + (Number(pos) + 4) + '" ' + axisStyle + '>' + label + '</text>';
   }).join("");
-  const reference = Number.isFinite(base) ? '<line x1="' + left + '" x2="' + right + '" y1="' + y(base) + '" y2="' + y(base) + '" stroke="var(--chart-guide)" stroke-dasharray="4 3"/>' : "";
+  const reference = !drawdown && Number.isFinite(base) ? '<line x1="' + left + '" x2="' + right + '" y1="' + y(base) + '" y2="' + y(base) + '" stroke="var(--chart-guide)" stroke-dasharray="4 3"/>' : "";
   const sessionDays = sessions ? points.map(sessionDay) : [];
   const starts = sessionDays.flatMap((day, i) => i === 0 || day !== sessionDays[i - 1] ? [i] : []);
   const separators = starts.slice(1).map(index => {
@@ -86,7 +96,8 @@ function drawMarketPlot(target, rows, {candle = false, base, history = rows, poi
           return '<path stroke="var(--chart-line)" stroke-width="2" stroke-linecap="round" d="M'+(px-1.5)+','+py+'h3"/>';
         }
         const dash = estimated(points[start]) ? ' stroke-dasharray="5 3" stroke-opacity=".76"' : "";
-        return '<path fill="url(#' + target.id + '-area)" d="' + path + ' L' + x(end - 1) + ',' + bottom + ' L' + x(start) + ',' + bottom + ' Z"/>'
+        const baseline=drawdown ? y(0) : bottom;
+        return '<path fill="url(#' + target.id + '-area)" d="' + path + ' L' + x(end - 1) + ',' + baseline + ' L' + x(start) + ',' + baseline + ' Z"/>'
           + '<path fill="none" stroke="var(--chart-line)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'+dash+' d="' + path + '"/>';
       }).join("");
   }

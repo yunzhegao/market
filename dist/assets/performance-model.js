@@ -110,11 +110,12 @@ function performanceBenchmark(dates,base,prices,mix) {
   },[]);
 }
 
+const performanceAtHigh = (value,high)=>value>=high-64*Number.EPSILON*Math.abs(high);
 function performanceDrawdown(rows) {
   if (rows.length<2) return null;
   let peak=0, start=0, trough=0, decline=0;
   for (let i=1;i<rows.length;i++) {
-    if (rows[i].value>=rows[peak].value) peak=i;
+    if (performanceAtHigh(rows[i].value,rows[peak].value)) peak=i;
     const draw = rows[i].value/rows[peak].value-1;
     if (draw<decline) {
       decline=draw;
@@ -124,9 +125,9 @@ function performanceDrawdown(rows) {
   }
   const current = rows.at(-1).value/rows[peak].value-1;
   if (decline===0) return {decline,current};
-  const recovery = rows.findIndex((row,i)=>i>trough && row.value>=rows[start].value);
+  const recovery = rows.findIndex((row,i)=>i>trough && performanceAtHigh(row.value,rows[start].value));
   const endValue = rows[recovery<0 ? rows.length-1 : recovery].value;
-  const progress = (endValue-rows[trough].value)/(rows[start].value-rows[trough].value);
+  const progress = recovery>=0 ? 1 : (endValue-rows[trough].value)/(rows[start].value-rows[trough].value);
   return {start,trough,decline,current,recovery,progress:Math.min(1,Math.max(0,progress))};
 }
 
@@ -134,7 +135,7 @@ function drawdownPath(rows) {
   let peak = 0;
   return rows.map(row=>{
     peak = Math.max(peak,row.value);
-    return row.value/peak-1;
+    return performanceAtHigh(row.value,peak)?0:row.value/peak-1;
   });
 }
 
