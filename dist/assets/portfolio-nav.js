@@ -300,7 +300,7 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
       : covered(count)+(shown?" · 缺少 "+shown:failures.length?" · 行情请求失败":"");
   } finally {
     navBusy = false;
-    renderNavHistory(portfolio.base,demo);
+    draw();
     if (navQueued) {
       navQueued = false;
       refreshNavHistory(portfolio,livePortfolio,demo,true);
@@ -354,6 +354,7 @@ function navFlowWindow(book,series,base,range,now) {
   const ready = series.state==="ready";
   const full = range==="ledger" && ready;
   const requested = full ? {from:series.from,to:series.to} : navRangeDates(range==="ledger"?"year":range,now);
+  if(ready && series.latest.source==="live" && series.to>requested.to)requested.to=series.to;
   const {from,to} = requested;
   const days = full ? [] : navDays(portfolio.navHistory,now,range==="ledger"?"year":range);
   const points = navSavedPoints(base,days).filter(row=>!ready || row.date<series.from || row.date>series.to);
@@ -407,7 +408,7 @@ function navFlowWindow(book,series,base,range,now) {
       deposits:gross?.deposits??0,withdrawals:gross?.withdrawals??0,
       priorNav:prev?.nav??null,pnl:prev?r.nav-prev.nav-r.flow:null,periodReturn:prev?r.value/prev.value-1:null};
     rows.push(row);
-    if (i>=start) points.push({date:r.date,value:r.nav,ledger:true,rebuilt:row.rebuilt,
+    if (i>=start) points.push({date:r.date,value:r.nav,ledger:true,source:r.source,rebuilt:row.rebuilt,
       deposits:row.deposits,withdrawals:row.withdrawals,pnl:row.pnl,flow:row.flow});
   }
   points.sort((a,b)=>a.date.localeCompare(b.date));
@@ -439,9 +440,9 @@ function renderNavBridge(investment) {
   const stats=[
     ["入金",fmt(s.deposits)],["出金",fmt(s.withdrawals)],["净入金",plus(s.netDeposits)],
     ["累计净损益",plus(s.pnl),s.pnl],["时间加权收益率",pctText(100*s.totalReturn),s.totalReturn],
-    ...(cash ? [["期末回撤 · "+base,navNumber("pnl",s.pnlDrawdown),s.pnlDrawdown],
+    ...(cash ? [["最新估算回撤 · "+base,navNumber("pnl",s.pnlDrawdown),s.pnlDrawdown],
       ["区间最深回撤 · "+base,navNumber("pnl",s.maxPnlDrawdown),s.maxPnlDrawdown]]
-      : [["期末回撤",pctText(100*s.drawdown),s.drawdown],["区间最深回撤",pctText(100*s.maxDrawdown),s.maxDrawdown]])
+      : [["最新估算回撤",pctText(100*s.drawdown),s.drawdown],["区间最深回撤",pctText(100*s.maxDrawdown),s.maxDrawdown]])
   ];
   by("nav-stats").innerHTML=stats.map(([key,v,n])=>'<div><dt>'+key+'</dt><dd class="'+tone(n)+'">'+esc(v)+'</dd></div>').join("");
   const note=by("return-method");
@@ -505,6 +506,8 @@ function navNumber(metric,value) {
 }
 
 function navSource(r) {
+  if(r.source==="live")return "最新行情";
+  if(r.source==="market")return "历史行情";
   if (r.ledger) return r.rebuilt ? "历史估算" : "录入估值";
   return r.estimated ? "持仓回算" : r.reconciled ? "对账持仓估值" : "持仓记录";
 }

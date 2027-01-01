@@ -166,48 +166,52 @@ function prepareValuation(){
   valuationMode={fixed,rates,warn,latest,aligned:false,asOf:latest?.date??null,saved:!!saved};
 }
 function activeRates(){return effectiveRates(valuationMode.rates,portfolio.rates)}
-function matchingValuation(report,series){
-  if(!report || report.validCount!==report.values.length || !(report.nav>0) || series?.state!=="ready" || demo)return false;
-  if(series.to!==valuationMode.asOf || navCutoff(series.to)>Date.now() || Math.abs(report.nav-series.latest.nav)>.0100001)return false;
-  if(valuationMode.fixed)return true;
-  if(valuationMode.warn.length)return false;
-  const cutoff=navCutoff(series.to),fits=t=>fnum(t)&&t<=cutoff&&t>cutoff-navDayMs;
-  if(!requiredRates().every(c=>fits(valuationMode.rates[c]?.time)))return false;
-  return report.values.every(r=>r.kind==="cash" || (livePortfolio?fits(portfolioQuote(r)?.time):portfolio.date===series.to));
-}
+// The current mark belongs to this render, never to the imported journal.
 function valuationInfo(report){
-  const v=valuationMode,latest=v.latest;
-  v.aligned=!!latest && matchingValuation(report,{state:"ready",to:latest.date,latest:{nav:latest.amount}});
+  const v=valuationMode;
+  const complete=report.nav>0 && report.validCount===report.values.length;
+  const live=livePortfolio && !v.fixed && !v.warn.length && !demo && complete;
+  v.mark=live ? {date:navDate(Date.now()),amount:Math.round(report.nav*100)/100,
+    exposure:report.nav-cashTotal(report.cashAssets),source:"live"} : null;
+  v.aligned=!!v.mark || (!livePortfolio && v.fixed && complete && Math.abs(report.nav-v.latest.amount)<.011);
   const panel=by("mark-status");
   if(!panel)return;
-  panel.hidden=demo||!report.values.length;
-  if(panel.hidden)return;
-  const bits=[],complete=report.validCount===report.values.length;
-  if(v.fixed){
-    bits.push((livePortfolio?"已回退到":"采用")+"对账日价格与汇率");
-  }else if(!complete)bits.push("仅合计可计价持仓");
-  else if(v.warn.length)bits.push("估值仅供参考");
-  else bits.push(livePortfolio?"行情估值":"录入估值");
-  if(!v.fixed && requiredRates().length){
-    for(const c of requiredRates()){
-      const row=v.rates[c],t=fxDateTime(row);
-      if(fnum(t))bits.push(c+" 汇率 "+(row.date||timeAt(t)+" 新加坡"));
+  panel.hidden=demo || !report.values.length || !v.warn.length;
+  panel.dataset.warn="true";
+  panel.textContent=panel.hidden?"":v.warn.join("，")+(v.fixed?"，暂用历史估值":"");
+}
+function matchingValuation(report,series){
+  return !!(valuationMode.aligned && !demo && series?.state==="ready" &&
+    report?.nav>0 && report.validCount===report.values.length &&
+    Math.abs(report.nav-series.latest.nav)<.011 &&
+    (valuationMode.mark ? series.latest.source==="live" && series.to===valuationMode.mark.date :
+      series.to===valuationMode.asOf));
+}
+// Join only prices for the correct holdings snapshot. Never add daily P&L to
+// a NAV which already incorporates that day's changes. One point per SG date.
+function extendValuations(checkpoints,base){
+  const mark=valuationMode.mark;
+  const last=checkpoints.at(-1);
+  if(!mark || !last || base!==portfolio.base || mark.date<last.date)return;
+  const history=portfolio.navHistory;
+  if(history && last.date<mark.date){
+    const cached=localRead(navPointsKey,{})[base];
+    const days=new Map();
+    for(const p of Array.isArray(cached)?cached:[]){
+      if(!p || !(p.date>last.date && p.date<mark.date) || !validNavDate(p.date) || !fnum(p.value) || p.value<=0)continue;
+      const snap=navDay(history,p.date);
+      if(snap && !snap.estimated && snap.basis===p.basis)
+        days.set(p.date,{date:p.date,amount:Math.round(p.value*100)/100,source:"market"});
     }
+    checkpoints.push(...[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)));
   }
-  if(latest){
-    bits.push("账本 "+latest.date+" 06:00 新加坡 · "+fmt(latest.amount)+" "+portfolio.base);
-    if(!v.aligned)bits.push("估值时点或金额未对齐，行情冲击不叠加实盘回撤"+(complete?" · 市值差 "+plus(report.nav-latest.amount)+" "+portfolio.base:""));
-    else bits.push("与账本对齐");
-  }else bits.push("暂无同币种账本基准");
-  if(v.warn.length)bits.push(v.warn.join("，"));
-  if(v.saved && livePortfolio && !v.fixed && !v.aligned)bits.push("关闭自动行情可查看对账日");
-  panel.dataset.warn=String(!!v.warn.length||!v.aligned);
-  panel.textContent=bits.join("　·　");
+  if(mark.date===last.date)checkpoints.pop();
+  checkpoints.push(mark);
 }
 function valuationMeta(){
   const {fixed,warn,aligned,asOf}=valuationMode;
   return {mode:fixed?"statement":livePortfolio?"market":"manual",warnings:warn,aligned,ledgerDate:asOf,
-    rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
+    estimateDate:valuationMode.mark?.date??null,rates:valuationMode.rates,zone:"Asia/Singapore",cutoff:"06:00",fxMaxAgeHours:72};
 }
 
 function portfolioQuote(row) {
@@ -387,7 +391,7 @@ function attributionTimes(report, valuedOnly = false) {
     const session = [...sessions].join("、");
     return marketZoneLabel(zone)+" "+first+(last===first?"":"–"+last)+(session?" "+session:"");
   });
-  if (manualPrices) labels.push(demo?"示例价格":portfolio.date?(valuationMode.fixed?"对账日 ":"录入价 ")+portfolio.date:"手动价 · 日期未填写");
+  if (manualPrices) labels.push(demo?"示例价格":portfolio.date?(valuationMode.fixed?"历史 ":"录入价 ")+portfolio.date:"手动价 · 日期未填写");
 
   const fxTimes = new Map();
   for (const currency of fxCurrencies) {
@@ -413,11 +417,11 @@ function showStats(report) {
   const timing = attributionTimes(report).map(label=>'<li>'+esc(label)+'</li>').join("");
   const cash = report.cashAssets;
   by("portfolio-kpis").innerHTML = [
-    amount((report.validCount<report.values.length?"已计价小计":valuationMode.fixed?"对账日市值":"组合市值")+" · "+portfolio.base,report.nav,"已计价 "+report.validCount+"/"+report.values.length+" 项"),
+    amount((report.validCount<report.values.length?"已计价小计":valuationMode.fixed?"历史市值":"组合市值")+" · "+portfolio.base,report.nav,"已计价 "+report.validCount+"/"+report.values.length+" 项"),
     '<div class="panel portfolio-kpi portfolio-market-kpi"><div><span>可归因行情变动</span><strong class="'+tone(report.daily)+'">'+plus(report.daily)
       +'</strong><small>'+(fnum(ret)?pctText(ret)+" · ":"")+"已归因 "+report.accountedCount+" 项</small></div>"
       +(timing?'<ul class="portfolio-quote-times" aria-label="各市场与汇率截至时间">'+timing+'</ul>':"")+'</div>',
-    amount("汇率影响",valuationMode.fixed?null:report.fxImpact,valuationMode.fixed?"对账日缺少上期汇率":"基于已完成归因的持仓",true),
+    amount("汇率影响",valuationMode.fixed?null:report.fxImpact,valuationMode.fixed?"历史缺少上期汇率":"基于已完成归因的持仓",true),
     amount("未实现盈亏",report.unrealized,"有成本 "+report.unrealizedCount+" 项",true),
     '<div class="panel portfolio-kpi portfolio-cash-kpi"><dl class="portfolio-cash-values">'
       +'<div><dt>现金及现金替代</dt><dd><strong>'+money(cashTotal(cash))+'</strong></dd></div>'
@@ -439,7 +443,7 @@ function showHoldings(report) {
       td('<strong>'+esc(row.kind==="cash"?row.currency+" 现金":row.symbol)+'</strong>'+(row.name?'<small>'+esc(row.name)+'</small>':"")+'<small>'+esc((cashClass(row)==="equivalent"?"现金替代 · ":cashClass(row)==="book"?"账面现金 · ":"")+row.accounts.join(" / "))+'</small>'),
       td('<span class="holding-role" title="'+esc(row.roles.join(" / "))+'">'+esc(row.roles.join(" / "))+'</span>'),
       td(fmt(row.quantity,4)+" "+esc(row.kind==="cash"?row.currency:"")),
-      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":valuationMode.fixed?"对账日":"录入价")+'</small>'+closeReference),
+      td(row.kind==="cash" ? "—" : money(row.price) + '<small>'+esc(quote?quoteStamp(quote):demo?"示例价":valuationMode.fixed?"历史":"录入价")+'</small>'+closeReference),
       td(money(row.marketValue)+(row.incomplete?'<small>有待补数据</small>':"")),
       td(ratio(navWeight(row.marketValue,report.nav))),
       ...[row.totalImpact,row.priceImpact,row.fxImpact].map(value=>td(attributionAsset(row) ? signedMoney(value) : "—")),
@@ -632,8 +636,8 @@ function draw() {
     demo ? "演示数据" : databaseVersion !== null ? "持仓已接入数据库" : "本机持仓",
     livePortfolio && !valuationMode.fixed && !demo && report.values.some(row=>row.kind!=="cash")
       ? report.values.filter(portfolioQuote).length+" 项使用在线报价"
-      : portfolio.date ? (valuationMode.fixed?"对账日 ":"录入价格日期 ")+portfolio.date : "",
-    valuationMode.fixed ? "对账日汇率" : (requiredRates().length ? (valuationMode.warn.some(t=>t.includes("汇率过期"))?"等待有效汇率":fxInfo || "正在获取汇率") : ""),
+      : portfolio.date ? (valuationMode.fixed?"历史 ":"录入价格日期 ")+portfolio.date : "",
+    valuationMode.fixed ? "历史汇率" : (requiredRates().length ? (valuationMode.warn.some(t=>t.includes("汇率过期"))?"等待有效汇率":fxInfo || "正在获取汇率") : ""),
     persistenceWarning,
   ];
   if (report.validCount < report.values.length) status.push((report.values.length-report.validCount)+" 项缺少价格或汇率，其市值未纳入合计");

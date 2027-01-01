@@ -11,6 +11,7 @@ function reconciledRiskSeries(book, base) {
   const checkpoints = book.entries.filter(row => row.kind === "equity" && row.currency === base
     && !row.pending && (row.amount > 0 || (depositStart && row.amount===0 && row.date===coverage.from)) && row.date >= coverage.from && row.date <= coverage.to)
     .sort((a, b) => a.date.localeCompare(b.date));
+  extendValuations(checkpoints,base);
   if (checkpoints.length < 2) return {state:"checkpoints"};
   const from = checkpoints[0].date, to = checkpoints.at(-1).date;
   const dates = new Set(checkpoints.map(row => row.date));
@@ -30,7 +31,7 @@ function reconciledRiskSeries(book, base) {
   if (missing.size) return {state:"sameDay", dates:[...missing].sort()};
   const rows = [{date:from, nav:checkpoints[0].amount, value:100, flow:0, drawdown:0}];
   let peak = rows[0], maxDrawdown = 0;
-  for (const {date, amount:nav} of checkpoints.slice(1)) {
+  for (const {date, amount:nav, source} of checkpoints.slice(1)) {
     const previous = rows.at(-1);
     const flow = flows.get(date) ?? 0;
     const incoming = deposits.get(date) ?? 0;
@@ -39,7 +40,7 @@ function reconciledRiskSeries(book, base) {
     if (!(change > 0) || !fnum(change)) return {state:"valuation", date};
     const value = previous.value * change;
     if (!fnum(value) || !(value > 0)) return {state:"valuation", date};
-    const point = {date, nav, flow, value};
+    const point = {date, nav, flow, value,...(source?{source}:{})};
     // Equal highs and external transfers may leave a tiny rounding residual.
     const tolerance=64*Number.EPSILON*peak.value;
     if (Math.abs(point.value-peak.value)<=tolerance) point.value=peak.value;
@@ -50,7 +51,7 @@ function reconciledRiskSeries(book, base) {
   }
   const latest = rows.at(-1);
   const match=checkpoints.at(-1).note?.match(/(?:^|[|] )exposure([A-Z]{3})=(\d+(?:\.\d+)?)$/);
-  const exposureHint=match && match[1]===base && Number(match[2])<=latest.nav ? Number(match[2]) : null;
+  const exposureHint=latest.source==="live" ? valuationMode.mark.exposure : match && match[1]===base && Number(match[2])<=latest.nav ? Number(match[2]) : null;
   return {state:"ready", base, from, to, rows, latest, peak, maxDrawdown,depositStart,exposureHint,
     equivalentPeak:latest.nav / (1 + latest.drawdown)};
 }
@@ -122,7 +123,7 @@ function realRiskMessage(series) {
     sameDay:"还缺外部出入金入账当日的已核对期末净值（" + series.dates?.slice(0,6).join("、") + "）。",
     valuation:"请核对 " + series.date + " 的净值和出入金，扣除净流量后的净值必须大于零。",
   };
-  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + " 条已核对净值"
+  return series.state === "ready" ? series.from + " – " + series.to + " · " + series.rows.length + " 个估值点"
     : messages[series.state];
 }
 
@@ -164,7 +165,7 @@ function renderRealDrawdown(series) {
   const marks = thresholds.flatMap(([value])=>value===reduce && reduceUpper<limit ? [value,reduceUpper] : [value]);
   const limitLabel = (limit*100).toLocaleString("en-US",{maximumFractionDigits:2})+"% 上限";
   const style = depth>=Math.min(stop,limit) ? "drawdown-stop" : depth>=warning ? "drawdown-warning" : "";
-  target.innerHTML = '<div class="section-line"><strong>实盘回撤红线</strong><span class="'+(remaining<0?"down":"")+'">'
+  target.innerHTML = '<div class="section-line"><strong>回撤红线</strong><span class="'+(remaining<0?"down":"")+'">'
     +(remaining<0?"超过上限 ":"距上限 ")+esc(performancePp(Math.abs(remaining)))+'</span></div>'
     +'<div class="real-drawdown-track '+style+'" role="meter" aria-label="实盘回撤占上限比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
     +scale(depth).toFixed(2)+'" aria-valuetext="'+esc(performancePercent(depth)+" 回撤，"+limitLabel)+'">'
@@ -192,11 +193,11 @@ function renderRealRisk(book) {
   if (!ready) return;
   const intervalReturn = (series.latest.value / series.rows[0].value - 1) * 100;
   realRiskMetrics("real-risk-metrics", [
-    ["最新核对净值",realRiskCurrency(series.latest.nav)],
+    ["最新估值",realRiskCurrency(series.latest.nav)],
     ["净值指数高点",fmt(series.peak.value) + " · " + series.peak.date],
     ["折算净值高点",realRiskCurrency(series.equivalentPeak)],
-    ["实盘当前回撤",performancePercent(series.latest.drawdown)],
-    ["实盘观测最大回撤",performancePercent(series.maxDrawdown)],
+    ["最新估算回撤",performancePercent(series.latest.drawdown)],
+    ["历史最大回撤",performancePercent(series.maxDrawdown)],
     ["区间净值收益",pctText(intervalReturn),intervalReturn],
   ]);
   renderRealRiskChart();

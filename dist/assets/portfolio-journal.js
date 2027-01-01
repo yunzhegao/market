@@ -118,6 +118,7 @@ function journalGrowth(book,base) {
   const {from,to} = book.coverage;
   const valuations = book.entries.filter(row=>row.kind==="equity" && row.currency===base && row.date>=from && row.date<=to && fnum(row.amount))
     .sort((a,b)=>a.date.localeCompare(b.date));
+  extendValuations(valuations,base);
   if (valuations.length<2) return {state:"needValues"};
   const first = valuations[0], last = valuations.at(-1);
   const interval = book.entries.filter(row=>row.kind!=="equity" && row.date>first.date && row.date<=last.date);
@@ -131,7 +132,7 @@ function journalGrowth(book,base) {
   const netDeposits = flows.reduce((sum,value)=>sum+value,0);
   const snapshots = valuations.filter(row=>row.holdings);
   const unbalanced = snapshots.some((row,i)=>i>0 && reconcileJournalHoldings(book,snapshots[i-1],row).length>0);
-  const estimated = valuations.some(row=>row.note?.startsWith("重建估值")) || first.pending || last.pending || interval.some(row=>row.pending) || undated.length>0 || unbalanced;
+  const estimated = last.source==="live" || valuations.some(row=>row.note?.startsWith("重建估值")) || first.pending || last.pending || interval.some(row=>row.pending) || undated.length>0 || unbalanced;
   return {state:estimated?"estimated":"reconciled",from:first.date,to:last.date,base,
     opening:first.amount,closing:last.amount,netDeposits,growth:last.amount-first.amount-netDeposits};
 }
@@ -182,8 +183,7 @@ function savePrivateJournal(change) {
     if (!localWrite(storageKeys.portfolio,updated)) throw new Error("浏览器无法保存流水所属的组合。");
     portfolio = updated;
   }
-  renderPortfolioJournal();
-  if (by("nav-history")) renderNavHistory(portfolio.base,demo);
+  draw();
 }
 
 function renderPortfolioJournal() {

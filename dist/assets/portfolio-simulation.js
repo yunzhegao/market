@@ -84,8 +84,8 @@ function renderSimulationStress(joint) {
   const validLimit = limit>0 && limit<1;
   const limitLabel = validLimit ? " · 回撤上限 "+performancePercent(limit) : "";
   by("simulation-stress-basis").textContent = series?.state==="ready"
-    ? "实盘基准 "+series.to+" · 投资回撤（剔除出入金） "+performancePercent(series.latest.drawdown)+limitLabel
-      +"。"+(matchingValuation(before,series)?"按同一估值日计算，情景回撤包含成交差额与费用。":"持仓、汇率或净值未对齐，仅展示单次冲击。") + ""
+    ? "估值日 "+series.to+" · 投资回撤（剔除出入金） "+performancePercent(series.latest.drawdown)+limitLabel
+      +"。"+(matchingValuation(before,series)?"情景回撤包含成交差额与费用。":"缺少有效估值，仅展示单次冲击。") + ""
     : "累计回撤待补齐同币种的核对净值及出入金记录。";
   const projected = value => {
     if (!fnum(value)) return "—";
@@ -135,16 +135,9 @@ function renderSimulationStress(joint) {
 const completeBudgetReport = report => report?.nav > 0 && report.validCount === report.values.length;
 const noncashExposure = report => report.nav - cashTotal(report.cashAssets);
 
-function budgetMarkWindow(date) {
-  const cutoff = navCutoff(date);
-  return time => fnum(time) && time>cutoff-navDayMs && time<=cutoff;
-}
-
 function budgetFxAligned(currency, date) {
-  if(valuationMode.fixed)return date===valuationMode.asOf && (currency===portfolio.base || !!valuationMode.rates[currency]?.now);
-  const inWindow = budgetMarkWindow(date);
-  return currency===portfolio.base || [currency,portfolio.base].every(code =>
-    code==="USD" || (fnum(portfolio.rates[code]?.now) ? portfolio.date===date : inWindow(valuationMode.rates[code]?.time)));
+  if(valuationMode.mark)return currency===portfolio.base || fxFactor(activeRates(),portfolio.base,currency,"now")>0;
+  return valuationMode.fixed && date===valuationMode.asOf && (currency===portfolio.base || !!valuationMode.rates[currency]?.now);
 }
 
 function alignedBudgetValuation(report,series) {
@@ -289,20 +282,15 @@ function renderRealBudget() {
   if (!by("real-budget-limit")) return;
   const series = realRiskView.result;
   const assumed = realRiskAssumptions();
-  const hintUsed=!fnum(assumed.exposure)&&fnum(series?.exposureHint);
-  if(hintUsed)assumed.exposure=series.exposureHint;
+  assumed.exposure=null;
   const {before,after,rates,activeSectors,noTrades} = simulationAnalysis ?? {};
   const report = after ?? before;
   const verified = series?.state==="ready";
   const pending = noTrades===false && !after;
   const aligned = !pending && alignedBudgetValuation(before,series);
-  const fresh = aligned && Date.now()-navCutoff(series.to)<=72*3600000;
-  const exposureAgrees = !fnum(assumed.exposure) || (aligned && Math.abs(assumed.exposure-noncashExposure(before))<=.01);
-  const planAligned = aligned && (!after || after.values.filter(row=>row.quantity>0).every(row=>{
-    const quote = portfolioQuote(row);
-    return budgetFxAligned(row.currency,series.to) && (!quote || budgetMarkWindow(series.to)(quote.time));
-  }));
-  const eligibleBasis = planAligned && exposureAgrees;
+  const fresh = aligned && (!!valuationMode.mark || Date.now()-navCutoff(series.to)<=72*3600000);
+  const planAligned = aligned && (!after || (completeBudgetReport(after) && after.values.every(row=>budgetFxAligned(row.currency,series.to))));
+  const eligibleBasis = planAligned;
   // Orders are hypothetical changes applied to the aligned starting snapshot.
   const calculated = allocationStressBudget(report,eligibleBasis ? report : null,series,assumed);
   const {cashWeight,loss,drawdown,remaining,theoretical,liquid,enoughCash,invalidExposure} = calculated;
@@ -316,39 +304,33 @@ function renderRealBudget() {
   const final = ready ? stop ? 0 : Math.min(theoretical,funding.limit,concentration.limit) : null;
   by("budget-constraint-note").textContent = [funding.message,concentration.message].filter(Boolean).join(" ");
   renderSimulationSummary(report,Boolean(after),loss);
-  by("real-budget-date").textContent = verified ? "实盘截至 "+series.to : "单位净值待核对";
+  by("real-budget-date").textContent = verified ? "估值截至 "+series.to : "单位净值待核对";
   by("real-budget-add-value").textContent = realRiskCurrency(assumed.add);
   by("real-budget-shock-value").textContent = assumed.shock ? "−"+fmt(assumed.shock*100,1)+"%" : "—";
-  const currentMode = after ? "模拟" : valuationMode.fixed?"对账日":"行情估值";
+  const currentMode = after ? "模拟" : valuationMode.fixed?"历史估值":"行情估值";
   const dated = verified ? " · "+series.to : "";
   realRiskMetrics("real-budget-metrics",[
-    ["实盘基准日回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
+    ["最新估算回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
     [currentMode+" · 现金及替代占比",performancePercent(cashWeight)],
     [currentMode+" · 单次压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
-    ["基准日压力后回撤",performancePercent(drawdown)],
+    ["压力后回撤",performancePercent(drawdown)],
     ["压力后距回撤上限",performancePp(remaining)],
     ["压力模型理论上限"+dated,fnum(theoretical) ? realRiskCurrency(theoretical) : "待核对"],
     ["资金约束后上限",fnum(funding.limit) ? realRiskCurrency(funding.limit) : "待计算"],
     ["最终允许加仓额度",fnum(final) ? realRiskCurrency(final) : "待核对"],
   ]);
   const notes = [];
-  if (hintUsed && !eligibleBasis) notes.push("基准日压力测试采用账本非现金敞口 "+realRiskCurrency(series.exposureHint)+"。");
-  if (verified) notes.push("实盘基准日回撤按单位净值计算，已剔除外部出入金。");
   if (pending) notes.push("方案待核对，单次压力损失暂按当前组合。");
-  const valuation = before ? attributionTimes(before,true).join(" · ") : "";
-  if (valuation) notes.push("估值口径 "+valuation+"。");
-  if (!verified) notes.push(series ? realRiskMessage(series) : "等待核对净值。");
-  else if (pending || !aligned) notes.push(fnum(theoretical) ? "未对齐时不计算最终加仓额度。"
-    : "持仓及汇率与实盘净值未确认属于同一估值截点，基准日情景需要录入该日敞口。");
-  else if (!fresh) notes.push("核对截点距今超过 72 小时，最终额度待更新。");
-  else if (!planAligned) notes.push("模拟持仓中有价格或汇率不属于核对截点。");
-  else if (!exposureAgrees) notes.push("录入的基准日敞口与同日估值不一致。");
-  if (fresh && fnum(funding.limit) && !fundingAligned) notes.push("结算币种汇率与核对截点不一致。");
+  if (!verified) notes.push(series ? realRiskMessage(series) : "等待估值。");
+  else if (!pending && !aligned) notes.push("请补齐行情或资金记录后查看压力后回撤。");
+  else if (!pending && !fresh) notes.push("历史价格已超过 72 小时，请开启自动行情。");
+  else if (!pending && !planAligned) notes.push("模拟持仓价格或汇率缺失。");
+  if (fresh && fnum(funding.limit) && !fundingAligned) notes.push("结算币种缺少有效汇率。");
   if (invalidExposure) notes.push("基准日非现金敞口应介于零与当日净值之间。");
   if (enoughCash===false) notes.push("拟新增金额超过可用于情景的 "+realRiskCurrency(liquid)+"。");
   if (stop && ready) notes.push("实盘回撤已触及停买线。");
   if (fnum(final) && assumed.add>final+.005) notes.push("拟新增金额超过最终额度。");
-  if (fnum(remaining) && remaining<0) notes.push("基准日压力情景超过回撤目标。");
+  if (fnum(remaining) && remaining<0) notes.push("压力情景超过回撤目标。");
   by("real-budget-status").textContent = notes.filter(Boolean).join(" ");
   by("real-budget-status").classList.toggle("down",remaining<0 && fnum(remaining) || enoughCash===false || (fnum(final) && assumed.add>final+.005));
   renderJointStress();

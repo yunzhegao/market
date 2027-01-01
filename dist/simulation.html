@@ -15,16 +15,16 @@
   <script defer src="./assets/portfolio-model.js?v=a6eae504542f5f"></script>
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
   <script defer src="./assets/market-plot.js?v=59547ac1138aef"></script>
-  <script defer src="./assets/portfolio-nav.js?v=d09cda352227a3"></script>
+  <script defer src="./assets/portfolio-nav.js?v=b62a09087e01cf"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=ee77e781909400"></script>
   <script defer src="./assets/portfolio-performance.js?v=6f93f597870b68"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=016043cf10cd98"></script>
-  <script defer src="./assets/portfolio-journal.js?v=3a74603821e1dd"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=48258c88f9ddee"></script>
+  <script defer src="./assets/portfolio-journal.js?v=a5bc862b91a834"></script>
   <script defer src="./assets/portfolio-targets.js?v=14573e48a90cc1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=0a5ba87c80a6e0"></script>
-  <script defer src="./assets/portfolio-simulation.js?v=0ea593ced2e370"></script>
-  <script defer src="./assets/portfolio.js?v=6972439c389d47"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=879b442c159d9b"></script>
+  <script defer src="./assets/portfolio-simulation.js?v=2c4c95925b658c"></script>
+  <script defer src="./assets/portfolio.js?v=e838abb8172fb2"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 <style>
 #mark-status{font-size:.84rem;line-height:1.6;padding:.48rem .85rem;margin:0 0 .75rem;border-left:3px solid #13876a;background:rgba(20,165,130,.07);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -141,10 +141,7 @@
               <input id="real-budget-add" type="range" min="0" max="10000" step="10" value="0"></label>
             <label>非现金资产下跌幅度 <output id="real-budget-shock-value"></output>
               <input id="real-budget-shock" type="range" min="5" max="25" step="1" value="10"></label>
-            <details class="work-method"><summary>已核对日敞口</summary>
-              <p class="work-note">仅用于基准日的假设冲击。手动填入前请核对日期与敞口。</p>
-              <label>非现金敞口 <input id="real-budget-exposure" type="number" min="0" step="any" placeholder="填写该核对日金额"></label>
-            </details>
+            <details hidden><input type="number" id="real-budget-exposure"></details>
             <details class="work-method"><summary>账户资金与集中度约束</summary>
               <div class="budget-constraint-fields">
                 <label>最低现金储备 % <input id="budget-reserve" type="number" min="0" max="100" step="any" placeholder="请输入"></label>
@@ -159,7 +156,7 @@
           <div>
             <dl class="risk-overview horizontal-metrics" id="real-budget-metrics" aria-live="polite"></dl>
             <p class="work-note" id="real-budget-status" role="status"></p>
-            <p class="work-note">情景损益按估值计算，假设现金和现金替代稳定。累计回撤只使用同一估值日的持仓和汇率。</p>
+            <p class="work-note">情景损益按估值计算，假设现金和现金替代稳定。压力后回撤以最新估值和历史高点为基础。</p>
           </div>
         </div>
       </section>

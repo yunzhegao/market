@@ -384,7 +384,7 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
     actualRisk:!demo ? (() => {
       const series = realSeries;
       const assumptions = realRiskAssumptions(series.to);
-      if(!fnum(assumptions.exposure) && fnum(series.exposureHint))assumptions.exposure=series.exposureHint;
+      if((series.latest?.source==="live" || !fnum(assumptions.exposure)) && fnum(series.exposureHint))assumptions.exposure=series.exposureHint;
       return {series, assumptions, budget:realRiskBudget(series,assumptions.limit,assumptions.shock,assumptions.exposure)};
     })() : null,
     nav:exportNav(navView.range),performance,
@@ -417,7 +417,7 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
       sectorExposureAfter:describeSectors(afterSectors),
       stress:(stress??[]).map(row=>({...row,drawdown:stressScenarioDrawdowns(row,before,simulationAnalysis.comparisonAfter ?? after,realSeries)})),
       jointStress:jointStressDataset(realSeries),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
-    methods:{basis:{actualRisk:"实盘账本，外部出入金按约定剔除",risk:"持仓历史模拟，按所选期间高点",stress:"压力测试，时点不一致时不叠加实盘回撤"},nav:"points 是含出入金的账户市值，账本区间取账本，区间外取新加坡 06:00 估值。investment 按流水约定剔除外部出入金，回撤沿用账本起点以来的高点。出金按正数列示，净入金等于入金减出金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
+    methods:{basis:{actualRisk:"持仓按最新行情估值，剔除外部出入金",risk:"持仓历史模拟，按所选期间高点",stress:"按最新估值计算情景回撤"},nav:"points 是含出入金的账户市值，历史使用已录入数据及每日估值，当日随最新行情更新。investment 按流水约定剔除外部出入金，回撤沿用起点以来的高点。出金按正数列示，净入金等于入金减出金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
       benchmarks:"采用相同日期和计价币种，混合基准每期再平衡。",simulation:"参考当前市值权重，每期恢复目标权重，前后使用共同连续样本。",
       riskFree:"同币种年化常数按实际日数折算。USD 可采用区间截止前最近的美国 3 个月期国债收益率，手动设置优先。",risk:performanceRiskDefinitions},
   });
