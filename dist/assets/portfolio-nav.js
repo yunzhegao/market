@@ -310,6 +310,21 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
 
 // Only the reconciled book can establish investment performance. Quote-only days
 // belong to the market-value view and never extend the time-weighted series.
+// Evaluate before resetting the running peak. A completed recovery reads 100% on
+// the date the peak is regained. A new high without a preceding decline has no ratio.
+function navRecoveryRatio(current,peak,low,tolerance=0) {
+  if (current>=peak-tolerance) return peak-low>tolerance ? 1 : null;
+  if (current<=low+tolerance) return 0;
+  return (current-low)/(peak-low);
+}
+
+function navRecoveryText(ratio) {
+  if (!fnum(ratio)) return "—";
+  if (ratio>0 && ratio<.00005) return "<0.01%";
+  if (ratio<1 && ratio>=.99995) return ">99.99%";
+  return fmt(ratio*100)+"%";
+}
+
 function navFlowWindow(book,series,base,range,now) {
   const ready = series.state==="ready";
   const full = range==="ledger" && ready;
@@ -348,10 +363,12 @@ function navFlowWindow(book,series,base,range,now) {
     const r=series.rows[i];
     if (i) lifetimeFlow+=r.flow;
     const profit=r.nav-origin.nav-lifetimeFlow;
+    const recoveryRatio=navRecoveryRatio(r.value,peak.value,trough.value);
     if (r.value>=peak.value) { peak=r; trough=r; }
     else if (r.value<trough.value) trough=r;
     // Tolerate floating-point noise from offsetting flows without rounding currency amounts.
     const epsilon=16*Number.EPSILON*Math.max(1,r.nav,origin.nav,Math.abs(lifetimeFlow),Math.abs(cashPeak));
+    const pnlRecoveryRatio=navRecoveryRatio(profit,cashPeak,cashLow,epsilon);
     if (profit>=cashPeak-epsilon) {
       cashPeak=Math.max(cashPeak,profit);
       cashLow=cashPeak;
@@ -363,7 +380,7 @@ function navFlowWindow(book,series,base,range,now) {
     const prev=i>first ? series.rows[i-1] : null;
     const gross=prev && flows.get(r.date);
     if (prev) netFlow+=r.flow;
-    const row={...r,ledger:true,peakDate:peak.date,peakReturn:peak.value/origin.value-1,
+    const row={...r,ledger:true,recoveryRatio,pnlRecoveryRatio,peakDate:peak.date,peakReturn:peak.value/origin.value-1,
       troughDate:trough.date,rebound:r.value/trough.value-1,recoveryNeeded:peak.value/r.value-1,
       pnlPeakDate:cashPeakDate,pnlPeak:cashPeak,pnlDrawdown:profit>=cashPeak-epsilon?0:profit-cashPeak,
       pnlTroughDate:cashLowDate,pnlRebound:Math.abs(profit-cashLow)<=epsilon?0:profit-cashLow,
@@ -386,6 +403,7 @@ function navFlowWindow(book,series,base,range,now) {
   result.investment={state:"ready",from:opening.date,to:last.date,base,rows,
     summary:{opening:opening.nav,closing:last.nav,deposits:sum("deposits"),withdrawals:sum("withdrawals"),
       netDeposits,pnl:last.cumulativePnl,totalReturn:last.cumulativeReturn,
+      recoveryRatio:last.recoveryRatio,pnlRecoveryRatio:last.pnlRecoveryRatio,
       drawdown:last.drawdown,maxDrawdown:rows.slice(1).reduce((m,r)=>Math.min(m,r.drawdown),0),
       pnlDrawdown:last.pnlDrawdown,maxPnlDrawdown:rows.slice(1).reduce((m,r)=>Math.min(m,r.pnlDrawdown),0),
       rebuilt:rows.some(row=>row.rebuilt)}};
@@ -485,14 +503,18 @@ function showDrawdownContext(r) {
   const peak=unit(cash?r.pnlPeak:r.peakReturn);
   const rebound=unit(cash?r.pnlRebound:r.rebound);
   const gap=unit(cash?-r.pnlDrawdown:r.recoveryNeeded);
+  const ratio=cash?r.pnlRecoveryRatio:r.recoveryRatio;
   const cells=[
     [cash?"累计净损益前高":"累计收益率前高",peak,peakDate],
     ["本轮低点",atPeak?"—":lowDate,atPeak?"当前位于高点":"截至 "+r.date],
     [cash?"从低点回升":"从低点反弹",atPeak?"—":rebound,atPeak?"暂无回撤":"自 "+lowDate+" 起"],
-    [cash?"回到前高还需赚":"回到前高还需涨",gap,atPeak?"已达前高":"相对 "+r.date]
+    [cash?"回到前高还需赚":"回到前高还需涨",gap,atPeak?"已达前高":"相对 "+r.date],
+    ["回撤修复比例",navRecoveryText(ratio),fnum(ratio)?null:"暂无回撤"]
   ];
   by("nav-dd-context").innerHTML=cells.map(([title,value,note])=>
-    '<div><dt>'+esc(title)+'</dt><dd>'+esc(value)+'</dd><dd class="work-note">'+esc(note)+'</dd></div>').join("");
+    '<div><dt>'+esc(title)+'</dt><dd>'+esc(value)+'</dd><dd class="work-note">'+
+      (note===null ? '<progress aria-label="回撤修复比例" max="1" value="'+ratio+'"></progress>' : esc(note))+
+      '</dd></div>').join("");
 }
 
 function showNavPoint() {
@@ -674,7 +696,7 @@ function renderNavHistory(base, isDemo) {
     pnl:"累计净损益 ＝ 当前市值 − 区间期初市值 − 累计净入金。包括持仓浮盈浮亏，账户之间互转不计入出入金。",
     dd:(cash?"金额回撤为累计净损益减去此前最高累计净损益，已扣除外部净入金。"
       :"百分比回撤衡量剔除出入金后，组合从历史高点下跌的比例。")
-      +" 前高从全部记录中查找，切换区间不会重置。低点只统计该前高至所选日期的记录。",
+      +" 修复比例表示从本轮低点收复的跌幅占比，低点为 0%，重回前高时为 100%。切换区间保留此前高点，仅使用所选日期及之前的记录。",
     market:"账户市值包含出入金。记录覆盖期外按新加坡时间 06:00 的可用行情估值，虚线表示按持仓回算。"
   };
   by("nav-history-method").textContent=guidance[metric]
@@ -698,11 +720,12 @@ function renderNavHistory(base, isDemo) {
         +(sources.length?" · 含"+sources.join("、"):""))];
     }));
   } else {
-    table("nav-history-table",["估值日","账户市值 · "+base,"净入金","本期净损益","累计净损益","本期收益率","累计收益率","回撤率","回撤金额 · "+base,"估值依据"],
+    table("nav-history-table",["估值日","账户市值 · "+base,"净入金","本期净损益","累计净损益","本期收益率","累计收益率","回撤率","收益率修复比例","回撤金额 · "+base,"金额修复比例","估值依据"],
       investment.rows.slice().reverse().map(r=>[td(esc(r.date)),td(fmt(r.nav)),td(r.priorNav?plus(r.flow):"期初"),
         td(navNumber("pnl",r.pnl),tone(r.pnl)),td(navNumber("pnl",r.cumulativePnl),tone(r.cumulativePnl)),
         td(r.priorNav?navNumber("return",100*r.periodReturn):"—",tone(r.periodReturn)),
         td(navNumber("return",100*r.cumulativeReturn),tone(r.cumulativeReturn)),
-        td(navNumber("dd",100*r.drawdown),tone(r.drawdown)),td(navNumber("pnl",r.pnlDrawdown),tone(r.pnlDrawdown)),td(navSource(r))]));
+        td(navNumber("dd",100*r.drawdown),tone(r.drawdown)),td(esc(navRecoveryText(r.recoveryRatio))),
+        td(navNumber("pnl",r.pnlDrawdown),tone(r.pnlDrawdown)),td(esc(navRecoveryText(r.pnlRecoveryRatio))),td(navSource(r))]));
   }
 }

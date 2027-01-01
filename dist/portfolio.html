@@ -16,7 +16,7 @@
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
   <script defer src="./assets/allocation.js?v=ab939cacce1eae"></script>
   <script defer src="./assets/market-plot.js?v=8e6dbd940d492b"></script>
-  <script defer src="./assets/portfolio-nav.js?v=52ccd61e75b815"></script>
+  <script defer src="./assets/portfolio-nav.js?v=c1572793bb0a19"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=753c0b2e4f541a"></script>
   <script defer src="./assets/portfolio-performance.js?v=fe4224553bfd67"></script>
@@ -27,13 +27,22 @@
   <script defer src="./assets/portfolio.js?v=527bf07031ee66"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
   <style>
-    #nav-dd-context{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin:.5rem 0 .65rem;padding:.6rem 0;border-block:1px solid var(--line);font-variant-numeric:tabular-nums}
+    #nav-dd-context{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem;margin:.5rem 0 .65rem;padding:.6rem 0;border-block:1px solid var(--line);font-variant-numeric:tabular-nums}
     #nav-dd-context div{padding:0 .62rem;min-width:0}
     #nav-dd-context div+div{border-left:1px solid var(--line)}
     #nav-dd-context dt,#nav-dd-context .work-note{color:var(--muted);font-weight:400;font-size:.74rem}
     #nav-dd-context dd{margin:.08rem 0 0;font-size:.98rem;font-weight:650;overflow-wrap:anywhere}
     #nav-dd-context div:last-child dd:first-of-type{color:var(--accent)}
-    @media(max-width:720px){#nav-dd-context{grid-template-columns:repeat(2,minmax(0,1fr))}#nav-dd-context div:nth-child(odd){border:0}}
+    #nav-dd-context progress{display:block;appearance:none;width:100%;height:.38rem;margin:.4rem 0 .12rem;border:0;border-radius:1rem;overflow:hidden;background:var(--line);accent-color:var(--accent)}
+    #nav-dd-context progress::-webkit-progress-bar{background:var(--line)}
+    #nav-dd-context progress::-webkit-progress-value{background:var(--accent);border-radius:1rem}
+    #nav-dd-context progress::-moz-progress-bar{background:var(--accent);border-radius:1rem}
+    @media(max-width:840px){
+      #nav-dd-context{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #nav-dd-context div:nth-child(odd){border:0}
+      #nav-dd-context div:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center}
+      #nav-dd-context div:last-child dd.work-note{grid-column:1/-1}
+    }
   </style>
 </head>
 <body>
