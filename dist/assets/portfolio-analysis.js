@@ -186,7 +186,7 @@ function renderCryptoStress(before=simulationAnalysis?.before,after=simulationAn
     : "损失比例请输入 0% 至 100%。";
 }
 
-function jointStressDataset(current=riskView.report?.drawdown?.current) {
+function jointStressDataset(series) {
   const selected = selectedStressScenarios().filter(index=>Number.isInteger(index) && portfolio.scenarios[index]);
   if (!simulationAnalysis || !selected.length) return null;
   const {before,after} = simulationAnalysis;
@@ -197,10 +197,10 @@ function jointStressDataset(current=riskView.report?.drawdown?.current) {
     const impact = stressResult(report,assumptions,portfolio.base);
     return {impact,return:impact/report.nav,shockedNav:report.nav+impact};
   };
-  const data = {scenarios:scenarios.map(row=>row.name),assumptions,before:evaluate(before),after:evaluate(simulationAnalysis.comparisonAfter ?? after)};
-  const context = simulationRequested && after ? data.after : data.before;
-  data.projectedDrawdown = context && fnum(current) && performanceScope()===null ? (1+current)*(1+context.return)-1 : null;
-  return data;
+  const compared = simulationAnalysis.comparisonAfter ?? after;
+  const initial = evaluate(before), simulated = evaluate(compared);
+  return {scenarios:scenarios.map(row=>row.name),assumptions,before:initial,after:simulated,
+    drawdown:stressScenarioDrawdowns({before:initial?.impact,after:simulated?.impact},before,compared,series)};
 }
 
 function selectedStressScenarios() {
@@ -215,10 +215,11 @@ function renderJointStress() {
   const markup = portfolio.scenarios.map(({name},index)=>'<label class="quote-switch"><input type="checkbox" value="'+index+'"'
     +(selected.includes(index)?' checked':'')+'>'+esc(name)+'</label>').join("");
   if (container.innerHTML!==markup) container.innerHTML = markup;
-  const result = jointStressDataset();
+  const result = jointStressDataset(realRiskView.result);
   const format = (label,side)=>side ? label+" "+plus(side.impact)+" "+portfolio.base+"（"+pctText(side.return*100)+"），冲击后市值 "+fmt(side.shockedNav) : "";
   const notes = result ? [format("操作前",result.before),format("操作后",result.after)].filter(Boolean) : [];
-  if (fnum(result?.projectedDrawdown)) notes.push("冲击后距所选风险区间高点 "+performancePercent(result.projectedDrawdown));
+  if (fnum(result?.drawdown.before)) notes.push("当前持仓情景累计回撤 "+performancePercent(result.drawdown.before));
+  if (!simulationAnalysis?.noTrades && fnum(result?.drawdown.after)) notes.push("模拟组合情景累计回撤 "+performancePercent(result.drawdown.after));
   renderCryptoStress();
   if (by("simulation-stress-chart")) renderSimulationStress(result);
   by("joint-stress-result").textContent = notes.length ? notes.join(" · ") + "。每个风险因子只应用一次。"
@@ -301,10 +302,14 @@ function exportRiskMetrics(risk,positions,correlationMatrix) {
 function exportReturnRows(series,detailed=false) {
   return series?.map(row=>({
     date:row.date,cumulativeReturn:row.value-1,periodReturn:row.change??null,estimated:row.estimated??null,
-    ...(detailed&&row.parts ? {contributions:row.parts.map(part=>({
+    ...(detailed&&row.parts ? {contributions:row.parts.filter(part=>attributionAsset(part.row)).map(part=>({
       key:part.key,weight:part.weight,price:part.price,fx:part.fx,return:part.move,
     }))} : {}),
   })) ?? null;
+}
+
+function exportAttributedHoldings(report) {
+  return report?.values.map(row=>attributionAsset(row) ? row : {...row,priceImpact:null,fxImpact:null,totalImpact:null}) ?? [];
 }
 
 function exportPerformanceWindow(range,data,detailed=false) {
@@ -340,9 +345,11 @@ function exportAnalysis(mode) {
   const afterSectors = after ? sectorExposure(after,portfolio,demo) : null;
   const describeExposures = report=>report?.underlying.map(({funds,...row})=>({...row,funds:Object.fromEntries(funds)}));
   const describeSectors = snapshot=>snapshot?.entries.map(([key,[direct,through]])=>({sector:sectorNames[key],direct,through})) ?? [];
+  const journal = !demo ? readPrivateJournal() : emptyJournal();
+  const realSeries = reconciledRiskSeries(journal,base);
   const exportNav = range=>{
-    const days = navDays(portfolio.navHistory,now,range);
-    return {range,requested:navRangeDates(range,now),expected:days.length,points:navSavedPoints(base,days)};
+    const {requested,expected,points,investment} = navFlowWindow(journal,realSeries,base,range,now);
+    return {range,requested,expected,points,investment};
   };
   const performance = exportPerformanceWindow(performanceView.range,analysisDataset(performanceView.range,now));
   const riskAttribution = exportPerformanceWindow(riskView.range,risk);
@@ -359,11 +366,10 @@ function exportAnalysis(mode) {
   const span = navRangeDates("year",now);
   const allNavDates = navDays(portfolio.navHistory,now,"year");
   const relevantSymbols = new Set(full ? performanceSymbols(portfolio,span.from,span.to) : []);
-  const journal = !demo ? readPrivateJournal() : emptyJournal();
   downloadPortfolioFile(full?"组合分析完整历史":"组合分析",portfolio.name,{
     schema:2,mode,base,account,demo,simulatedView:risk.scenario,
     units:{money:base,return:"小数（0.01 等于 1%）",concentration:"百分数（1 等于 1%）"},
-    holdings:before?.values ?? [],
+    holdings:exportAttributedHoldings(before),
     cryptoExposure:before ? (() => {
       const {entries,...totals} = cryptoExposure(before.values,before.nav);
       return {...totals,entries:entries.map(({symbol,form,risk,marketValue})=>({symbol,form,risk,marketValue}))};
@@ -372,7 +378,7 @@ function exportAnalysis(mode) {
       ...(full && journal.brokerHistory ? {brokerHistory:{currency:"USD",periods:journal.brokerHistory.periods,
         ...(journal.brokerHistory.valuationChecks ? {valuationChecks:journal.brokerHistory.valuationChecks} : {})}} : {})},
     actualRisk:!demo ? (() => {
-      const series = reconciledRiskSeries(journal,base);
+      const series = realSeries;
       const assumptions = realRiskAssumptions(series.to);
       return {series, assumptions, budget:realRiskBudget(series,assumptions.limit,assumptions.shock,assumptions.exposure)};
     })() : null,
@@ -389,7 +395,7 @@ function exportAnalysis(mode) {
     ...(full?{history:{windows:historical,loading:performanceLoading||navBusy,missingSymbols:[...relevantSymbols].filter(symbol=>!performancePrices.has(symbol)),
       start:span.from,end:span.to,reference:portfolio.navHistory?.reference??null,snapshots:portfolio.navHistory?.snapshots??[],
       dailyHoldings:allNavDates,
-      currentPositions:portfolio.positions,simulatedPositions:after?.values??null,
+      currentPositions:portfolio.positions,simulatedPositions:after ? exportAttributedHoldings(after) : null,
       effectiveEtfWeights:effectiveEtfWeights(portfolio.weights,demo?{}:etfDisclosures),
       prices:Object.fromEntries([...performancePrices].filter(([symbol])=>relevantSymbols.has(symbol)).map(([symbol,quote])=>{
         const rows = [...quote.byDate].filter(([date])=>date>=span.from && date<=span.to).map(([date,reading])=>({date,...reading}));
@@ -402,10 +408,11 @@ function exportAnalysis(mode) {
         return {symbol,source,url,date};
       })},
     concentration:{limits:{...analysisLimits},before:beforeConcentration??null,after:afterConcentration??null},
-    simulation:{orders,exchanges,targets:targetPlan(),funding:funding??null,errors:errors??[],holdingsAfter:after?.values??null,stockExposureAfter:describeExposures(after)??null,
+    simulation:{orders,exchanges,targets:targetPlan(),funding:funding??null,errors:errors??[],holdingsAfter:after ? exportAttributedHoldings(after) : null,stockExposureAfter:describeExposures(after)??null,
       sectorExposureAfter:describeSectors(afterSectors),
-      stress:stress??[],jointStress:jointStressDataset(risk.drawdown?.current),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
-    methods:{nav:"每日 06:00 新加坡时间估值，含出入金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
+      stress:(stress??[]).map(row=>({...row,drawdown:stressScenarioDrawdowns(row,before,simulationAnalysis.comparisonAfter ?? after,realSeries)})),
+      jointStress:jointStressDataset(realSeries),historicalRisk:comparison ? {...comparison,before:exportRiskMetrics(comparison.before),after:exportRiskMetrics(comparison.after)} : null},
+    methods:{nav:"points 是含出入金的账户市值，账本区间取账本，区间外取新加坡 06:00 估值。investment 按日末净出入金调整单位净值，回撤沿用账本起点以来的高点。出金按正数列示，净入金等于入金减出金。",performance:"上一估值时点持仓权重衔接的复权收益估算，每周二至周六取样。",
       benchmarks:"采用相同日期和计价币种，混合基准每期再平衡。",simulation:"参考当前市值权重，每期恢复目标权重，前后使用共同连续样本。",
       riskFree:"同币种年化常数按实际日数折算。USD 可采用区间截止前最近的美国 3 个月期国债收益率，手动设置优先。",risk:performanceRiskDefinitions},
   });
@@ -415,7 +422,7 @@ function syncAnalysisRanges() {
   for (const [key,view,attribute] of [["navRange",navView,"data-nav-range"],
     ["performanceRange",performanceView,"data-performance-range"],["riskRange",riskView,"data-risk-range"]]) {
     const range = analysisPreferences[key];
-    if (Object.hasOwn(navRangeMonths,range) || ["mtd","ytd"].includes(range)) view.range = range;
+    if ((key==="navRange" && range==="ledger") || Object.hasOwn(navRangeMonths,range) || ["mtd","ytd"].includes(range)) view.range = range;
     for (const button of document.querySelectorAll("["+attribute+"]")) button.setAttribute("aria-pressed",String(button.getAttribute(attribute)===view.range));
   }
 }

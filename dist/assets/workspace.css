@@ -578,3 +578,16 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
   .decision-budget .risk-overview {grid-template-columns:repeat(2,minmax(0,1fr))}
   .decision-budget .risk-overview div:nth-last-child(3) {border-top:0}
 }
+
+/* Keep external cash and investment performance visually distinct. */
+#nav-stats {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.32rem;margin:.35rem 0 .55rem}
+#nav-stats div {padding:.48rem .54rem;background:var(--subtle);border-radius:.48rem}
+#nav-stats div:nth-child(n+5) {background:color-mix(in srgb,var(--accent) 7%,var(--page))}
+#nav-stats dt {font-size:.73rem;color:var(--muted)}
+#nav-stats dd {font-variant-numeric:tabular-nums;margin:.14rem 0 0;font-size:.97rem;font-weight:650;overflow-wrap:anywhere}
+#nav-bridge {margin-bottom:.55rem}
+#nav-history .segments {flex-wrap:wrap;max-width:100%}
+#nav-history .chart-controls {min-width:0;max-width:100%}
+#nav-history-readout {overflow-wrap:anywhere}
+@media(max-width:1030px){#nav-stats{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:580px){#nav-stats{grid-template-columns:repeat(2,1fr)}#nav-history .chart-controls{margin-left:0}}

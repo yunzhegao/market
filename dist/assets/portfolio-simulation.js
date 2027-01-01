@@ -73,12 +73,32 @@ function renderSimulationAllocation(before, after, sectors, afterSectors) {
 }
 
 function renderSimulationStress(joint) {
-  const {before,comparisonAfter,stress} = simulationAnalysis ?? {};
+  const {before,comparisonAfter,stress,noTrades} = simulationAnalysis ?? {};
   const nav = [before?.nav,comparisonAfter?.nav];
   const rows = [...(stress ?? [])];
   if (joint) rows.push({name:"联合情景",before:joint.before?.impact,after:joint.after?.impact});
   const scenarioReturn = (value,index) => fnum(value) && nav[index] > 0 ? value / nav[index] * 100 : null;
   const changes = row => [scenarioReturn(row.before,0),scenarioReturn(row.after,1)];
+  const series = realRiskView.result;
+  const {limit} = realRiskAssumptions(series?.to);
+  const validLimit = limit>0 && limit<1;
+  const limitLabel = validLimit ? " · 回撤上限 "+performancePercent(limit) : "";
+  by("simulation-stress-basis").textContent = series?.state==="ready"
+    ? "实盘基准 "+series.to+" · 投资回撤（剔除出入金） "+performancePercent(series.latest.drawdown)+limitLabel
+      +"。以当前估值模拟情景变化，成交差额及费用计入模拟组合的累计回撤。"
+    : "累计回撤待补齐同币种的核对净值及出入金记录。";
+  const projected = value => {
+    if (!fnum(value)) return "—";
+    const gap = validLimit ? -value-limit : -1;
+    const flag = gap>1e-10 ? " · 超过上限" : gap>=-1e-10 ? " · 触及上限" : "";
+    return '<span class="'+(flag ? 'down' : '')+'">'+performancePercent(value)+flag+'</span>';
+  };
+  const comparison = (left,right) => noTrades ? left : '<small>当前 '+left+'</small><small>模拟 '+right+'</small>';
+  table("simulation-stress-table",["情景","单次损益","情景发生后累计回撤"],rows.map(row=>{
+    const [current,simulated] = changes(row);
+    const drawdown = stressScenarioDrawdowns(row,before,comparisonAfter,series);
+    return [td(esc(row.name)),td(comparison(pctText(current),pctText(simulated))),td(comparison(projected(drawdown.before),projected(drawdown.after)))];
+  }));
   const markup = (items,signed=false) => {
     if (!items.length) return "";
     const largest = Math.max(0,...items.flatMap(row => changes(row).map(value=>Math.abs(value ?? 0))));
@@ -300,13 +320,13 @@ function renderRealBudget() {
   const final = ready ? stop ? 0 : Math.min(theoretical,funding.limit,concentration.limit) : null;
   by("budget-constraint-note").textContent = [funding.message,concentration.message].filter(Boolean).join(" ");
   renderSimulationSummary(report,Boolean(after),loss);
-  by("real-budget-date").textContent = verified ? "实盘净值截至 "+series.to : "实盘净值待核对";
+  by("real-budget-date").textContent = verified ? "单位净值截至 "+series.to : "单位净值待核对";
   by("real-budget-add-value").textContent = realRiskCurrency(assumed.add);
   by("real-budget-shock-value").textContent = assumed.shock ? "−"+fmt(assumed.shock*100,1)+"%" : "—";
   const currentMode = after ? "模拟" : "当前估值";
   const dated = verified ? " · "+series.to : "";
   realRiskMetrics("real-budget-metrics",[
-    ["已核对日回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
+    ["基准日投资回撤",verified ? performancePercent(series.latest.drawdown) : "待核对"],
     [currentMode+" · 调整后现金",performancePercent(cashWeight)],
     [currentMode+" · 同步压力损失",fnum(loss) ? realRiskCurrency(-loss) : "—"],
     ["基准日情景累计回撤",performancePercent(drawdown)],
@@ -316,6 +336,7 @@ function renderRealBudget() {
     ["最终允许加仓额度",fnum(final) ? realRiskCurrency(final) : "待核对"],
   ]);
   const notes = [];
+  if (verified) notes.push("基准日投资回撤按单位净值计算，已剔除外部出入金。");
   if (pending) notes.push("方案待核对，同步压力损失暂按当前组合。");
   const valuation = before ? attributionTimes(before,true).join(" · ") : "";
   if (valuation) notes.push("估值口径 "+valuation+"。");
@@ -333,6 +354,7 @@ function renderRealBudget() {
   if (fnum(remaining) && remaining<0) notes.push("基准日压力情景超过回撤目标。");
   by("real-budget-status").textContent = notes.filter(Boolean).join(" ");
   by("real-budget-status").classList.toggle("down",remaining<0 && fnum(remaining) || enoughCash===false || (fnum(final) && assumed.add>final+.005));
+  renderJointStress();
 }
 
 function drawExchanges() {

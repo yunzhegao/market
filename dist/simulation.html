@@ -8,23 +8,23 @@
   <title>配置模拟 · 市场观察</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/styles.css?v=grid-3">
-  <link rel="stylesheet" href="./assets/workspace.css?v=grid-3">
+  <link rel="stylesheet" href="./assets/workspace.css?v=flow-r4">
   <script defer src="./assets/live-config.js"></script>
   <script defer src="./assets/world-snapshot.js"></script>
   <script defer src="./assets/crypto-exposure.js?v=1"></script>
-  <script defer src="./assets/portfolio-model.js?v=grid-1"></script>
+  <script defer src="./assets/portfolio-model.js?v=session-stress-1"></script>
   <script defer src="./assets/workspace.js?v=grid-1"></script>
   <script defer src="./assets/market-plot.js?v=performance-2"></script>
-  <script defer src="./assets/portfolio-nav.js?v=reconciled-nav-1"></script>
+  <script defer src="./assets/portfolio-nav.js?v=flow-r4"></script>
   <script defer src="./assets/portfolio-etf.js?v=decision-1"></script>
-  <script defer src="./assets/performance-model.js?v=holdings-risk-1"></script>
-  <script defer src="./assets/portfolio-performance.js?v=holdings-risk-1"></script>
-  <script defer src="./assets/portfolio-analysis.js?v=holdings-risk-1"></script>
-  <script defer src="./assets/portfolio-journal.js?v=decision-1"></script>
+  <script defer src="./assets/performance-model.js?v=session-stress-1"></script>
+  <script defer src="./assets/portfolio-performance.js?v=session-stress-1"></script>
+  <script defer src="./assets/portfolio-analysis.js?v=flow-r4"></script>
+  <script defer src="./assets/portfolio-journal.js?v=flow-r4"></script>
   <script defer src="./assets/portfolio-targets.js?v=grid-1"></script>
-  <script defer src="./assets/portfolio-real-risk.js?v=grid-3"></script>
-  <script defer src="./assets/portfolio-simulation.js?v=grid-3"></script>
-  <script defer src="./assets/portfolio.js?v=holdings-risk-1"></script>
+  <script defer src="./assets/portfolio-real-risk.js?v=session-stress-1"></script>
+  <script defer src="./assets/portfolio-simulation.js?v=flow-r4"></script>
+  <script defer src="./assets/portfolio.js?v=session-stress-1"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
 </head>
 <body>
@@ -178,6 +178,8 @@
       <section class="panel work-panel decision-stress" aria-labelledby="stress-title">
         <div class="section-line"><h2 id="stress-title">压力测试</h2><a class="text-button" id="open-joint-stress" href="#joint-stress">联合情景</a></div>
         <div id="simulation-stress-chart" aria-label="主要压力情景损益前后对比"></div>
+        <p class="work-note" id="simulation-stress-basis"></p>
+        <div class="work-table-wrap"><table class="work-table" id="simulation-stress-table" aria-label="压力情景损益与累计回撤"></table></div>
       </section>
       </div>
       <details class="panel work-panel work-method grid-full">

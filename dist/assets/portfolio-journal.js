@@ -74,7 +74,8 @@ function normalizeJournal(raw) {
     throw new Error("请填写有效的覆盖日期，起点需早于截止日。");
   }
   const brokerHistory = raw.brokerHistory == null ? null : normalizeBrokerHistory(raw.brokerHistory);
-  return {entries,coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
+  const rawLedger=readLedgerRows(raw.rawLedger), signedSnapshots=readSignedSnapshots(raw.signedSnapshots);
+  return {entries,...(signedSnapshots ? {signedSnapshots}:{}),...(rawLedger ? {rawLedger}:{}),coverage:coverage ? {from:coverage.from,to:coverage.to} : null,...(brokerHistory ? {brokerHistory} : {})};
 }
 
 function normalizeBrokerHistory(raw) {
@@ -182,6 +183,7 @@ function savePrivateJournal(change) {
     portfolio = updated;
   }
   renderPortfolioJournal();
+  if (by("nav-history")) renderNavHistory(portfolio.base,demo);
 }
 
 function renderPortfolioJournal() {
@@ -368,3 +370,36 @@ function initPortfolioJournal() {
   });
   by("journal-cover-clear").addEventListener("click",()=>saveCoverage(null));
 }
+
+// Preserve optional private broker details when restoring a full backup.
+function readLedgerRows(list) {
+  if (list==null) return null;
+  if (!Array.isArray(list) || list.length>10000) throw new Error("请检查券商明细行数。");
+  return list.map(row=>{
+    if (!validNavDate(row?.date) || !validNavDate(row.effectiveDate) || !journalIdValid(row.entryId)
+        || !currencyValid(row.currency) || ![row.amount,row.quantity,row.commission].every(fnum)) {
+      throw new Error("券商明细的日期、币种、编号或数字有误。");
+    }
+    const {date,effectiveDate,entryId,currency,quantity,amount,commission} = row;
+    const item={date,effectiveDate,entryId,currency,quantity,amount,commission};
+    for (const field of ["row","price","realized"]) item[field]=fnum(row[field])?row[field]:null;
+    for (const field of ["account","symbol","time","type","note","source"]) item[field]=cleanText(row[field],480);
+    return item;
+  });
+}
+
+function readSignedSnapshots(list) {
+  if (list==null) return null;
+  if (!Array.isArray(list) || list.length>1500) throw new Error("请检查历史持仓快照数量。");
+  return list.map(row=>{
+    if (!validNavDate(row?.date) || !validNavDate(row.brokerDate) || !Array.isArray(row.accounts)
+       || row.accounts.length>400) throw new Error("请检查持仓历史日期或账户。");
+    const accounts=row.accounts.map(item=>{
+      if (!currencyValid(item?.currency) || !fnum(item.quantity)) throw new Error("历史持仓币种或数量有误。");
+      return {account:cleanText(item.account),symbol:cleanText(item.symbol),kind:cleanText(item.kind),
+        currency:item.currency,quantity:item.quantity};
+    });
+    return {date:row.date,brokerDate:row.brokerDate,accounts};
+  }).sort((a,b)=>a.date.localeCompare(b.date));
+}
+
