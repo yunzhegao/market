@@ -16,7 +16,7 @@
   <script defer src="./assets/workspace.js?v=d5a86df1347fff"></script>
   <script defer src="./assets/allocation.js?v=ab939cacce1eae"></script>
   <script defer src="./assets/market-plot.js?v=8e6dbd940d492b"></script>
-  <script defer src="./assets/portfolio-nav.js?v=bdb2336e585e72"></script>
+  <script defer src="./assets/portfolio-nav.js?v=52ccd61e75b815"></script>
   <script defer src="./assets/portfolio-etf.js?v=03962e3483fd87"></script>
   <script defer src="./assets/performance-model.js?v=753c0b2e4f541a"></script>
   <script defer src="./assets/portfolio-performance.js?v=fe4224553bfd67"></script>
@@ -26,6 +26,15 @@
   <script defer src="./assets/portfolio-real-risk.js?v=d0a9f8358e2a2f"></script>
   <script defer src="./assets/portfolio.js?v=527bf07031ee66"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
+  <style>
+    #nav-dd-context{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin:.5rem 0 .65rem;padding:.6rem 0;border-block:1px solid var(--line);font-variant-numeric:tabular-nums}
+    #nav-dd-context div{padding:0 .62rem;min-width:0}
+    #nav-dd-context div+div{border-left:1px solid var(--line)}
+    #nav-dd-context dt,#nav-dd-context .work-note{color:var(--muted);font-weight:400;font-size:.74rem}
+    #nav-dd-context dd{margin:.08rem 0 0;font-size:.98rem;font-weight:650;overflow-wrap:anywhere}
+    #nav-dd-context div:last-child dd:first-of-type{color:var(--accent)}
+    @media(max-width:720px){#nav-dd-context{grid-template-columns:repeat(2,minmax(0,1fr))}#nav-dd-context div:nth-child(odd){border:0}}
+  </style>
 </head>
 <body>
   <a class="skip" href="#main">跳到内容</a>
@@ -134,6 +143,10 @@
               <button type="button" data-nav-range="mtd" aria-pressed="false">本月</button>
               <button type="button" data-nav-range="ytd" aria-pressed="false">本年</button>
             </div>
+            <div id="nav-dd-units" class="segments" role="group" aria-label="回撤单位" hidden>
+              <button type="button" data-nav-ddunit="percent" aria-pressed="true">百分比</button>
+              <button type="button" data-nav-ddunit="amount" aria-pressed="false">金额</button>
+            </div>
             <div id="nav-modes" class="segments" role="group" aria-label="投资表现图表类型">
               <button type="button" data-nav-mode="line" aria-pressed="true">折线</button>
               <button type="button" data-nav-mode="day" aria-pressed="false">日 K</button>
@@ -158,6 +171,7 @@
           <div id="nav-history-chart" class="chart" tabindex="0" role="group" aria-label="投资表现图，使用左右方向键查看估值"></div>
           <p id="nav-history-chart-empty" class="chart-empty" hidden>当前区间没有可用的 K 线，请切换到折线或扩大区间。</p>
           <div class="chart-bottom"><span id="nav-history-dates"></span><span id="nav-history-unit"></span></div>
+          <dl id="nav-dd-context" aria-label="所选日期的回撤与修复情况" hidden></dl>
           <details class="work-method nav-history-details">
             <summary>每日估值明细</summary>
             <div class="work-table-wrap"><table class="work-table" id="nav-history-table"></table></div>

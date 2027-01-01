@@ -7,7 +7,7 @@ const navWeekMs = 7*navDayMs;
 const navHistoryDays = 367;
 const navArchiveLimit = 1400000;
 const navRangeMonths = {month:1,quarter:3,half:6,year:12};
-const navView = {range:"ledger",metric:"return",mode:"line",plot:null,selected:null};
+const navView = {range:"ledger",metric:"return",ddunit:"percent",mode:"line",plot:null,selected:null};
 let navBusy = false;
 let navQueued = false;
 const navRequestedAt = new Map();
@@ -339,14 +339,34 @@ function navFlowWindow(book,series,base,range,now) {
   const rows = [];
   // Rebase returns and money at the selected opening. Drawdowns keep the full book's peak.
   const anchor=series.rows[first];
-  let peak=series.rows[0], netFlow=0;
-  for (let i=1;i<first;i++) if (series.rows[i].value>=peak.value) peak=series.rows[i];
-  for (let i=first;i<series.rows.length && series.rows[i].date<=to;i++) {
-    const r=series.rows[i], prev=i>first ? series.rows[i-1] : null;
+  const origin=series.rows[0];
+  let peak=origin, trough=origin, cashPeak=0, cashLow=0, cashPeakDate=origin.date, cashLowDate=origin.date;
+  let lifetimeFlow=0, netFlow=0;
+  // Include earlier observations in both high-water marks, even for short windows.
+  // Each low is the lowest observation SINCE its own last peak, up to the cursor date.
+  for (let i=0;i<series.rows.length && series.rows[i].date<=to;i++) {
+    const r=series.rows[i];
+    if (i) lifetimeFlow+=r.flow;
+    const profit=r.nav-origin.nav-lifetimeFlow;
+    if (r.value>=peak.value) { peak=r; trough=r; }
+    else if (r.value<trough.value) trough=r;
+    // Tolerate floating-point noise from offsetting flows without rounding currency amounts.
+    const epsilon=16*Number.EPSILON*Math.max(1,r.nav,origin.nav,Math.abs(lifetimeFlow),Math.abs(cashPeak));
+    if (profit>=cashPeak-epsilon) {
+      cashPeak=Math.max(cashPeak,profit);
+      cashLow=cashPeak;
+      cashPeakDate=cashLowDate=r.date;
+    } else if (profit<cashLow) {
+      cashLow=profit; cashLowDate=r.date;
+    }
+    if (i<first) continue;
+    const prev=i>first ? series.rows[i-1] : null;
     const gross=prev && flows.get(r.date);
-    if (r.value>=peak.value) peak=r;
     if (prev) netFlow+=r.flow;
-    const row={...r,ledger:true,peakDate:peak.date,
+    const row={...r,ledger:true,peakDate:peak.date,peakReturn:peak.value/origin.value-1,
+      troughDate:trough.date,rebound:r.value/trough.value-1,recoveryNeeded:peak.value/r.value-1,
+      pnlPeakDate:cashPeakDate,pnlPeak:cashPeak,pnlDrawdown:profit>=cashPeak-epsilon?0:profit-cashPeak,
+      pnlTroughDate:cashLowDate,pnlRebound:Math.abs(profit-cashLow)<=epsilon?0:profit-cashLow,
       cumulativeReturn:r.value/anchor.value-1,cumulativePnl:r.nav-anchor.nav-netFlow,
       rebuilt:rebuilt.has(r.date),flow:prev?r.flow:0,
       deposits:gross?.deposits??0,withdrawals:gross?.withdrawals??0,
@@ -367,6 +387,7 @@ function navFlowWindow(book,series,base,range,now) {
     summary:{opening:opening.nav,closing:last.nav,deposits:sum("deposits"),withdrawals:sum("withdrawals"),
       netDeposits,pnl:last.cumulativePnl,totalReturn:last.cumulativeReturn,
       drawdown:last.drawdown,maxDrawdown:rows.slice(1).reduce((m,r)=>Math.min(m,r.drawdown),0),
+      pnlDrawdown:last.pnlDrawdown,maxPnlDrawdown:rows.slice(1).reduce((m,r)=>Math.min(m,r.pnlDrawdown),0),
       rebuilt:rows.some(row=>row.rebuilt)}};
   return result;
 }
@@ -378,10 +399,13 @@ function renderNavBridge(investment) {
   const {from,to,base,rows}=investment;
   by("nav-period").textContent=from+" → "+to+" · "+base
     +"　期初市值 "+fmt(s.opening)+"　期末市值 "+fmt(s.closing);
+  const cash=navView.metric==="dd" && navView.ddunit==="amount";
   const stats=[
     ["入金",fmt(s.deposits)],["出金",fmt(s.withdrawals)],["净入金",plus(s.netDeposits)],
     ["累计净损益",plus(s.pnl),s.pnl],["累计收益率",pctText(100*s.totalReturn),s.totalReturn],
-    ["期末回撤",pctText(100*s.drawdown),s.drawdown],["区间最深回撤",pctText(100*s.maxDrawdown),s.maxDrawdown]
+    ...(cash ? [["期末回撤 · "+base,navNumber("pnl",s.pnlDrawdown),s.pnlDrawdown],
+      ["区间最深回撤 · "+base,navNumber("pnl",s.maxPnlDrawdown),s.maxPnlDrawdown]]
+      : [["期末回撤",pctText(100*s.drawdown),s.drawdown],["区间最深回撤",pctText(100*s.maxDrawdown),s.maxDrawdown]])
   ];
   by("nav-stats").innerHTML=stats.map(([key,v,n])=>'<div><dt>'+key+'</dt><dd class="'+tone(n)+'">'+esc(v)+'</dd></div>').join("");
   const events=rows.filter(row=>row.deposits || row.withdrawals);
@@ -447,10 +471,34 @@ function navSource(r) {
   return r.estimated ? "持仓回算" : r.reconciled ? "对账持仓估值" : "持仓记录";
 }
 
+function navCashDrawdown() {
+  return navView.activeMetric==="dd" && navView.ddunit==="amount";
+}
+
+// Recalculate the explanatory strip for the selected observation, never from future rows.
+function showDrawdownContext(r) {
+  const cash=navCashDrawdown(), base=portfolio.base;
+  const peakDate=cash?r.pnlPeakDate:r.peakDate;
+  const lowDate=cash?r.pnlTroughDate:r.troughDate;
+  const atPeak=(cash?r.pnlDrawdown:r.drawdown)===0;
+  const unit=v=>cash?navNumber("pnl",v)+" "+base:navNumber("return",100*v);
+  const peak=unit(cash?r.pnlPeak:r.peakReturn);
+  const rebound=unit(cash?r.pnlRebound:r.rebound);
+  const gap=unit(cash?-r.pnlDrawdown:r.recoveryNeeded);
+  const cells=[
+    [cash?"累计净损益前高":"累计收益率前高",peak,peakDate],
+    ["本轮低点",atPeak?"—":lowDate,atPeak?"当前位于高点":"截至 "+r.date],
+    [cash?"从低点回升":"从低点反弹",atPeak?"—":rebound,atPeak?"暂无回撤":"自 "+lowDate+" 起"],
+    [cash?"回到前高还需赚":"回到前高还需涨",gap,atPeak?"已达前高":"相对 "+r.date]
+  ];
+  by("nav-dd-context").innerHTML=cells.map(([title,value,note])=>
+    '<div><dt>'+esc(title)+'</dt><dd>'+esc(value)+'</dd><dd class="work-note">'+esc(note)+'</dd></div>').join("");
+}
+
 function showNavPoint() {
   const el=by("nav-history-readout"),metric=navView.activeMetric;
-  const money=metric==="market" || metric==="pnl";
-  plotPoint(navView,el,v=>navNumber(metric,v));
+  const money=metric==="market" || metric==="pnl" || navCashDrawdown();
+  plotPoint(navView,el,v=>navNumber(navCashDrawdown()?"pnl":metric,v));
   const plot=navView.plot;
   if (!plot) return;
   const index=Math.min(navView.selected??plot.points.length-1,plot.points.length-1);
@@ -463,7 +511,9 @@ function showNavPoint() {
     }
   }
   if (metric==="dd") {
-    el.append(r.drawdown===0?" · 位于高点":" · 前高 "+r.peakDate);
+    const cash=navCashDrawdown();
+    el.append((cash?r.pnlDrawdown:r.drawdown)===0?" · 位于高点":" · 前高 "+(cash?r.pnlPeakDate:r.peakDate));
+    showDrawdownContext(r);
     return;
   }
   if (!r.ledger || !fnum(r.pnl)) return;
@@ -513,6 +563,7 @@ function navPerformanceTicks(target,plot,metric) {
 
 function drawNavPlot(rows, from, to, base) {
   const dd=navView.activeMetric==="dd", market=navView.activeMetric==="market";
+  const axisMetric=navCashDrawdown()?"pnl":navView.activeMetric;
   const mode=dd?"line":navView.mode;
   const candle = mode!=="line", weekly = mode==="week";
   const target = by("nav-history-chart");
@@ -524,7 +575,7 @@ function drawNavPlot(rows, from, to, base) {
   navView.plot = drawMarketPlot(target,navPlotRows(rows,mode,prior),{
     ...timeAxis,...(market?{}:{base:0}),candle,candleSlot:weekly?navWeekMs:navDayMs,
     axisLabel:row=>dateLabel(row[0]),axisFormat:value=>market ? navAxis.format(value)
-      : navView.activeMetric==="pnl" ? (Math.abs(value)>=10000?navAxis.format(value):fmt(value)) : fmt(value)+"%",axisWidth:70,
+      : axisMetric==="pnl" ? (Math.abs(value)>=10000?navAxis.format(value):fmt(value)) : fmt(value)+"%",axisWidth:70,
     estimated:row=>row[5].estimated,breakLine:navPointBreak,quietCursor:true,
     pointLabel:row=>{
       const info = row[5];
@@ -535,7 +586,7 @@ function drawNavPlot(rows, from, to, base) {
     formatDelta:market ? (value,before)=>"市值变动 "+plus(value-before) : null,
   });
   const plot=navView.plot;
-  if (plot && !market) navPerformanceTicks(target,plot,navView.activeMetric);
+  if (plot && !market) navPerformanceTicks(target,plot,axisMetric);
   if (plot && !candle) {
     const svg=target.querySelector("svg");
     plot.points.forEach((row,index)=>{
@@ -577,6 +628,7 @@ function initNavChart() {
   bindChoices("range");
   bindChoices("mode");
   bindChoices("metric");
+  bindChoices("ddunit");
   new ResizeObserver(()=>{
     if (navView.plot && (chart.clientWidth!==navView.plot.width || chart.clientHeight!==navView.plot.height)) {
       renderNavHistory(portfolio.base,demo);
@@ -602,7 +654,10 @@ function renderNavHistory(base, isDemo) {
     option.setAttribute("aria-pressed",String(key===metric));
   }
   by("nav-modes").hidden=dd;
-  const rows=market ? points : investment.rows.map(r=>({...r,value:dd ? 100*r.drawdown
+  const cash=navCashDrawdown();
+  by("nav-dd-units").hidden=!dd;
+  by("nav-dd-context").hidden=!dd;
+  const rows=market ? points : investment.rows.map(r=>({...r,value:dd ? (cash?r.pnlDrawdown:100*r.drawdown)
     : metric==="pnl" ? r.cumulativePnl : 100*r.cumulativeReturn}));
   const last=rows.at(-1);
   const notices=[];
@@ -617,7 +672,9 @@ function renderNavHistory(base, isDemo) {
   const guidance={
     return:"区间起点为 0%。逐期剔除日末净入金，再把各期收益率复合计算。资金投入的时间和金额会影响净损益。",
     pnl:"累计净损益 ＝ 当前市值 − 区间期初市值 − 累计净入金。包括持仓浮盈浮亏，账户之间互转不计入出入金。",
-    dd:"回撤表示剔除出入金后，投资表现较此前最高点下跌了多少。回到前高时为 0%，切换区间保留此前的高点。",
+    dd:(cash?"金额回撤为累计净损益减去此前最高累计净损益，已扣除外部净入金。"
+      :"百分比回撤衡量剔除出入金后，组合从历史高点下跌的比例。")
+      +" 前高从全部记录中查找，切换区间不会重置。低点只统计该前高至所选日期的记录。",
     market:"账户市值包含出入金。记录覆盖期外按新加坡时间 06:00 的可用行情估值，虚线表示按持仓回算。"
   };
   by("nav-history-method").textContent=guidance[metric]
@@ -628,12 +685,12 @@ function renderNavHistory(base, isDemo) {
     by("nav-history-method").textContent+=" 蓝点为净入金，橙点为净出金，灰点为同日进出持平。";
   }
   const from=rows[0].date, to=last.date;
-  const title={market:"账户市值",dd:"投资回撤",pnl:"累计净损益",return:"累计收益率"}[metric];
-  by("nav-history-summary").textContent=title+"　"+navNumber(metric,last.value)+(market || metric==="pnl"?" "+base:"");
+  const title={market:"账户市值",dd:cash?"净损益回撤":"收益率回撤",pnl:"累计净损益",return:"累计收益率"}[metric];
+  by("nav-history-summary").textContent=title+"　"+navNumber(cash?"pnl":metric,last.value)+(market || cash || metric==="pnl"?" "+base:"");
   by("nav-history-chart").setAttribute("aria-label",title+"，使用左右方向键查看估值");
   drawNavPlot(rows,from,to,base);
   by("nav-history-dates").textContent=from+" – "+to+" · "+rows.length+" 个估值点";
-  by("nav-history-unit").textContent=market?"含出入金 · "+base:dd?"相对历史高点":metric==="pnl"?"剔除出入金 · "+base:"时间加权 · 剔除出入金";
+  by("nav-history-unit").textContent=market?"含出入金 · "+base:dd?(cash?"相对累计净损益前高 · "+base:"相对累计收益率前高"):metric==="pnl"?"剔除出入金 · "+base:"时间加权 · 剔除出入金";
   if (market) {
     table("nav-history-table",["估值日","账户市值 · "+base,"估值依据"],rows.slice().reverse().map(r=>{
       const sources=(r.sources??[]).filter(k=>Object.hasOwn(navPriceSources,k)).map(k=>navPriceSources[k]);
@@ -641,11 +698,11 @@ function renderNavHistory(base, isDemo) {
         +(sources.length?" · 含"+sources.join("、"):""))];
     }));
   } else {
-    table("nav-history-table",["估值日","账户市值 · "+base,"净入金","本期净损益","累计净损益","本期收益率","累计收益率","投资回撤","估值依据"],
+    table("nav-history-table",["估值日","账户市值 · "+base,"净入金","本期净损益","累计净损益","本期收益率","累计收益率","回撤率","回撤金额 · "+base,"估值依据"],
       investment.rows.slice().reverse().map(r=>[td(esc(r.date)),td(fmt(r.nav)),td(r.priorNav?plus(r.flow):"期初"),
         td(navNumber("pnl",r.pnl),tone(r.pnl)),td(navNumber("pnl",r.cumulativePnl),tone(r.cumulativePnl)),
         td(r.priorNav?navNumber("return",100*r.periodReturn):"—",tone(r.periodReturn)),
         td(navNumber("return",100*r.cumulativeReturn),tone(r.cumulativeReturn)),
-        td(navNumber("dd",100*r.drawdown),tone(r.drawdown)),td(navSource(r))]));
+        td(navNumber("dd",100*r.drawdown),tone(r.drawdown)),td(navNumber("pnl",r.pnlDrawdown),tone(r.pnlDrawdown)),td(navSource(r))]));
   }
 }
