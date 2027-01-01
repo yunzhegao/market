@@ -18,6 +18,16 @@
   <script defer src="./assets/app.js?v=c51f5fb504334c"></script>
   <script defer src="./assets/indicators.js?v=d29ab0d94ec33c"></script>
   <script src="/assets/site-visits.js?v=4" defer></script>
+  <style>
+    /* Lines identify indicators. Quoted moves and candles retain the user's gain/loss palette. */
+    #price-chart {--chart-line:#0071e3}
+    #vix-spark {--signal-ink:#be397d}
+    #fear-spark {--signal-ink:#007d76}
+    #breadth-spark {--signal-ink:#ae7000}
+    #credit-spark {--signal-ink:#a135a3}
+    .spark .spark-graph polyline {stroke:var(--signal-ink,var(--spark-color))}
+    .spark .spark-graph .spark-dot {background-color:var(--signal-ink,var(--spark-color))}
+  </style>
 </head>
 <body>
   <a class="skip" href="#main">跳到行情</a>

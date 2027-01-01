@@ -1055,6 +1055,10 @@ a.world-cross-quote:is(:hover,:focus-visible) > span {color:var(--accent)}
   .decision-budget .risk-overview div:nth-last-child(3) {border-top:0}
 }
 
+
+:root{--cash-in:#ae7000;--cash-out:#a135a3;--cash-flat:#707070}
+.nav-flow-key:not([hidden]){display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.18rem .9rem;font-size:.75rem;color:var(--muted);margin:.25rem 0}
+.nav-flow-key span{display:inline-flex;align-items:center;gap:.18rem;white-space:nowrap}
 #cash-bridge {margin-bottom:.65rem}
 #flow-return,#flow-summary{font-variant-numeric:tabular-nums;font-size:.85rem;margin:.4rem 0;line-height:1.7}
 .rr-period{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35rem .7rem;margin:.35rem 0}
@@ -1177,6 +1181,7 @@ else {
         <section class="real-risk-chart-panel" id="real-risk-series" hidden aria-label="投资表现走势">
           <div class="rr-mode" role="group" aria-label="投资表现指标"><button id="rr-unit" aria-pressed="true" type="button">累计收益率</button><button type="button" id="rr-pnl" aria-pressed="false">累计净损益</button><button id="rr-dd" aria-pressed="false" type="button">投资回撤</button><button id="rr-nav" aria-pressed="false" type="button">账户市值</button></div>
           <div class="chart" id="real-risk-chart" tabindex="0" aria-label="累计收益率，使用左右方向键查看记录" role="group"></div>
+          <div id="rr-flow-key" class="nav-flow-key" hidden></div>
           <div class="chart-readout" id="real-risk-readout" aria-live="polite"></div>
           <p class="work-note">累计收益率和净损益从区间期初的 0 开始，剔除外部出入金。回撤沿用区间之前的历史高点，账户市值包含出入金。</p>
         </section>
@@ -2207,7 +2212,7 @@ const navWeekMs = 7*navDayMs;
 const navHistoryDays = 367;
 const navArchiveLimit = 1400000;
 const navRangeMonths = {month:1,quarter:3,half:6,year:12};
-const navView = {range:"month",mode:"line",plot:null,selected:null};
+const navView = {range:"ledger",metric:"return",ddunit:"percent",mode:"line",plot:null,selected:null};
 let navBusy = false;
 let navQueued = false;
 const navRequestedAt = new Map();
@@ -2386,7 +2391,7 @@ function navDay(history, date) {
     ...(saved?.source==="reconciled" ? {reconciled:true} : {})} : null;
 }
 
-function navDays(history, now, range = navView.range) {
+function navDays(history, now, range = navView.range==="ledger" ? "year" : navView.range) {
   if (!history) return [];
   const {from,to} = navRangeDates(range,now);
   const start = navCutoff(from), end = navCutoff(to);
@@ -2394,26 +2399,8 @@ function navDays(history, now, range = navView.range) {
 }
 
 function navSavedPoints(base, days) {
-  const book = typeof readPrivateJournal==="function" && !demo ? readPrivateJournal() : null;
-  const marks=new Map();
-  if (book?.coverage) {
-    for (const row of book.entries) {
-      if (row.kind==="equity" && row.currency===base && !row.pending && row.amount>0
-        && row.date>=book.coverage.from && row.date<=book.coverage.to) marks.set(row.date,row);
-    }
-  }
   const cached = new Map((localRead(navPointsKey,{})[base] ?? []).map(row=>[row.date,row]));
   return days.flatMap(({date,basis,estimated,reconciled})=>{
-    const mark=marks.get(date);
-    if (mark) return [{date,basis,value:mark.amount,sources:[],estimated:false,reconciled:true,journal:true}];
-    // A Friday US close is Saturday in Singapore. Only bridge a confirmed weekend.
-    const day=new Date(date+"T00:00:00Z").getUTCDay();
-    if (day===0 || day===1) {
-      const prior=marks.get(navDate(navCutoff(date)-(day+1)*navDayMs));
-      const next=marks.get(navDate(navCutoff(date)+(2-day)*navDayMs));
-      if (prior?.note?.startsWith("重建估值") && next?.note?.startsWith("重建估值")
-        && !book.entries.some(e=>e.date===date)) return [{date,basis,value:prior.amount,sources:[],estimated:false,reconciled:true,carry:true}];
-    }
     const point = cached.get(date);
     return point?.basis === basis && fnum(point.value) ? [{...point,estimated,...(reconciled ? {reconciled:true} : {})}] : [];
   });
@@ -2526,6 +2513,154 @@ async function refreshNavHistory(state, automatic, isDemo, force = false) {
   }
 }
 
+// Only the reconciled book can establish investment performance. Quote-only days
+// belong to the market-value view and never extend the time-weighted series.
+// Track one independent cycle per measure. Snapshot the previous high and low
+// before updating the watermark so that the recovery day keeps its full history.
+function navCycle(cash) {
+  let high, low, highDate, lowDate, streak=0, ties=0;
+  const delta=(a,b)=>cash ? a-b : a/b-1;
+  return (value,date,eps)=>{
+    if (high===undefined) {
+      high=low=value;
+      highDate=lowDate=date;
+      return {state:"start",high,highDate,lowDate,drawdown:0,rebound:0,needed:0,ratio:null};
+    }
+    const above=value>high+eps, atHigh=value>=high-eps, finished=atHigh && low<high;
+    const reference=high, referenceDate=highDate;
+    streak=above ? streak+1 : 0;
+    ties=atHigh && !above && !finished ? ties+1 : 0;
+    if (!atHigh && value<low-eps) { low=value; lowDate=date; }
+    const atLow=!atHigh && value<=low+eps;
+    const ratio=finished ? 1 : atHigh ? null : atLow ? 0 : (value-low)/(high-low);
+    const state=finished ? (above?"breakout":"recovered") : above ? "record" : atHigh ? "flat"
+      : atLow ? (date===lowDate?"low":"lowTie") : "below";
+    const rebound=atLow || (atHigh && !finished) ? 0 : delta(atHigh?Math.max(value,high):value,low);
+    const cycleLowDate=lowDate;
+    if (atHigh) {
+      high=low=above ? value : high;
+      highDate=lowDate=date;
+    }
+    return {state,high,highDate,reference,referenceDate,streak,ties,
+      lowDate:finished?cycleLowDate:lowDate,ratio,rebound,
+      drawdown:atHigh?0:delta(value,high),needed:atHigh?0:delta(high,value),
+      advance:above?delta(value,reference):0};
+  };
+}
+
+function navRecoveryText(ratio) {
+  if (!fnum(ratio)) return "—";
+  if (ratio>0 && ratio<.00005) return "<0.01%";
+  if (ratio<1 && ratio>=.99995) return ">99.99%";
+  return fmt(ratio*100)+"%";
+}
+
+function navFlowWindow(book,series,base,range,now) {
+  book=monetaryView(book,base);
+  const ready = series.state==="ready";
+  const full = range==="ledger" && ready;
+  const requested = full ? {from:series.from,to:series.to} : navRangeDates(range==="ledger"?"year":range,now);
+  if(ready && series.latest.source==="live" && series.to>requested.to)requested.to=series.to;
+  const {from,to} = requested;
+  const days = full ? [] : navDays(portfolio.navHistory,now,range==="ledger"?"year":range);
+  const points = navSavedPoints(base,days).filter(row=>!ready || row.date<series.from || row.date>series.to);
+  const result = {requested,expected:Math.max(0,(navCutoff(to)-navCutoff(from))/navDayMs+1),points,
+    investment:{state:series.state,rows:[]}};
+  if (!ready) return result;
+  const flows = new Map(), rebuilt = new Set();
+  for (const entry of book.entries) {
+    if (entry.kind==="equity" && entry.currency===base && entry.note?.startsWith("重建估值")) rebuilt.add(entry.date);
+    const direction = journalKinds[entry.kind]?.external;
+    if (!direction || entry.date<=series.from || entry.date>series.to) continue;
+    // reconciledRiskSeries has already validated dates and base amounts.
+    const amounts = flows.get(entry.date) ?? {deposits:0,withdrawals:0};
+    amounts[direction>0?"deposits":"withdrawals"] += entry.currency===base ? entry.amount : entry.conversion.amount;
+    flows.set(entry.date,amounts);
+  }
+  const start = series.rows.findIndex(r=>r.date>=from && r.date<=to);
+  if (start<0) {
+    result.investment.state="outside";
+    return result;
+  }
+  const first = Math.max(0,start-1);
+  const rows = [];
+  // Rebase returns and money at the selected opening. Drawdowns keep the full book's peak.
+  const anchor=series.rows[first];
+  const origin=series.rows[0];
+  const returns=navCycle(false), profits=navCycle(true);
+  let lifetimeFlow=0, netFlow=0;
+  // Include earlier observations in both high-water marks, even for short windows.
+  // Each low is the lowest observation SINCE its own last peak, up to the cursor date.
+  for (let i=0;i<series.rows.length && series.rows[i].date<=to;i++) {
+    const r=series.rows[i];
+    if (i) lifetimeFlow+=r.flow;
+    const profit=r.nav-origin.nav-lifetimeFlow;
+    const returnCycle=returns(r.value,r.date,64*Number.EPSILON*r.value);
+    const profitCycle=profits(profit,r.date,64*Number.EPSILON*Math.max(1,r.nav,origin.nav,Math.abs(lifetimeFlow)));
+    // Rates shown in the context use the full history, regardless of the viewport.
+    for (const key of ["high","reference"]) if (fnum(returnCycle[key])) returnCycle[key]=returnCycle[key]/origin.value-1;
+    if (i<first) continue;
+    const prev=i>first ? series.rows[i-1] : null;
+    const gross=prev && flows.get(r.date);
+    if (prev) netFlow+=r.flow;
+    const row={...r,ledger:true,returnCycle,profitCycle,
+      recoveryRatio:returnCycle.ratio,pnlRecoveryRatio:profitCycle.ratio,
+      peakDate:returnCycle.highDate,peakReturn:returnCycle.high,drawdown:returnCycle.drawdown,
+      troughDate:returnCycle.lowDate,rebound:returnCycle.rebound,recoveryNeeded:returnCycle.needed,
+      pnlPeakDate:profitCycle.highDate,pnlPeak:profitCycle.high,pnlDrawdown:profitCycle.drawdown,
+      pnlTroughDate:profitCycle.lowDate,pnlRebound:profitCycle.rebound,
+      cumulativeReturn:r.value/anchor.value-1,cumulativePnl:r.nav-anchor.nav-netFlow,
+      rebuilt:rebuilt.has(r.date),flow:prev?r.flow:0,
+      deposits:gross?.deposits??0,withdrawals:gross?.withdrawals??0,
+      priorNav:prev?.nav??null,pnl:prev?r.nav-prev.nav-r.flow:null,periodReturn:prev?r.value/prev.value-1:null};
+    rows.push(row);
+    if (i>=start) points.push({date:r.date,value:r.nav,ledger:true,source:r.source,rebuilt:row.rebuilt,
+      deposits:row.deposits,withdrawals:row.withdrawals,pnl:row.pnl,flow:row.flow});
+  }
+  points.sort((a,b)=>a.date.localeCompare(b.date));
+  const opening=rows[0], last=rows.at(-1);
+  if (rows.length<2) {
+    result.investment.state="short";
+    return result;
+  }
+  const sum=key=>rows.reduce((total,row)=>total+row[key],0);
+  const netDeposits=sum("flow");
+  result.investment={state:"ready",from:opening.date,to:last.date,base,rows,
+    summary:{opening:opening.nav,closing:last.nav,deposits:sum("deposits"),withdrawals:sum("withdrawals"),
+      netDeposits,pnl:last.cumulativePnl,totalReturn:last.cumulativeReturn,
+      recoveryRatio:last.recoveryRatio,pnlRecoveryRatio:last.pnlRecoveryRatio,
+      drawdown:last.drawdown,maxDrawdown:rows.reduce((m,r)=>Math.min(m,r.drawdown),0),
+      pnlDrawdown:last.pnlDrawdown,maxPnlDrawdown:rows.reduce((m,r)=>Math.min(m,r.pnlDrawdown),0),
+      rebuilt:rows.some(row=>row.rebuilt)}};
+  return result;
+}
+
+function renderNavBridge(investment) {
+  const panel=by("nav-bridge"), s=investment.summary;
+  panel.hidden=!s;
+  if (!s) return;
+  const {from,to,base,rows}=investment;
+  by("nav-period").textContent=from+" → "+to+" · "+base
+    +"　期初市值 "+fmt(s.opening)+"　期末市值 "+fmt(s.closing);
+  const cash=navView.metric==="dd" && navView.ddunit==="amount";
+  const stats=[
+    ["入金",fmt(s.deposits)],["出金",fmt(s.withdrawals)],["净入金",plus(s.netDeposits)],
+    ["累计净损益",plus(s.pnl),s.pnl],["时间加权收益率",pctText(100*s.totalReturn),s.totalReturn],
+    ...(cash ? [["最新估算回撤 · "+base,navNumber("pnl",s.pnlDrawdown),s.pnlDrawdown],
+      ["区间最深回撤 · "+base,navNumber("pnl",s.maxPnlDrawdown),s.maxPnlDrawdown]]
+      : [["最新估算回撤",pctText(100*s.drawdown),s.drawdown],["区间最深回撤",pctText(100*s.maxDrawdown),s.maxDrawdown]])
+  ];
+  by("nav-stats").innerHTML=stats.map(([key,v,n])=>'<div><dt>'+key+'</dt><dd class="'+tone(n)+'">'+esc(v)+'</dd></div>').join("");
+  const note=by("return-method");
+  if(note)note.textContent="净损益按实际金额相加，收益率剔除出入金后逐期复合。"+(s.pnl*s.totalReturn<0?"本期两者方向不同，盈利和亏损发生时投入的本金不同。":"");
+  const events=rows.filter(row=>row.deposits || row.withdrawals);
+  by("nav-flows-label").textContent="出入金明细 · "+events.length+" 个资金变动日";
+  table("nav-flows",["入账日","上期市值","入金","出金","净入金","期末市值","本期净损益","本期收益率"],
+    events.reverse().map(r=>[td(esc(r.date)),td(fmt(r.priorNav)),td(fmt(r.deposits)),td(fmt(r.withdrawals)),
+      td(plus(r.flow)),td(fmt(r.nav)),td(plus(r.pnl),tone(r.pnl)),td(pctText(100*r.periodReturn),tone(r.periodReturn))]),
+    "该区间没有外部出入金");
+}
+
 function navWeekStart(date) {
   const weekday = new Date(Date.parse(date)).getUTCDay();
   return navCutoff(date)-(weekday+6)%7*navDayMs;
@@ -2560,21 +2695,96 @@ function navPlotRows(rows, mode, prior) {
     const estimated = group.some(row=>row.estimated);
     const mixed = estimated && group.some(row=>!row.estimated);
     return [monday+navWeekMs/2,last.value,values[0],Math.max(...values),Math.min(...values),
-      {date:last.date,first:group[0].date,estimated,mixed,reconciled:group.some(row=>row.reconciled)}];
+      {date:last.date,first:group[0].date,estimated,mixed}];
   });
 }
 
 function navPointBreak(previous,row) {
-  return previous[5].estimated!==row[5].estimated || row[0]-previous[0]!==navDayMs;
+  if (previous[5].ledger && row[5].ledger) return false;
+  return !!previous[5].estimated!==!!row[5].estimated || row[0]-previous[0]!==navDayMs;
 }
 
-function navDelta(value,before) {
-  const delta = value-before;
-  return plus(delta)+(before>0 ? " ("+pctText(delta/before*100)+")" : "");
+function navNumber(metric,value) {
+  if (!fnum(value)) return "—";
+  const clean=Math.abs(value)<.005?0:value;
+  if (metric==="market") return fmt(clean);
+  return metric==="pnl" ? plus(clean) : pctText(clean);
+}
+
+function navSource(r) {
+  if(r.source==="live")return "最新行情";
+  if(r.source==="market")return "历史行情";
+  if (r.ledger) return r.rebuilt ? "历史估算" : "录入估值";
+  return r.estimated ? "持仓回算" : r.reconciled ? "对账持仓估值" : "持仓记录";
+}
+
+function navCashDrawdown() {
+  return navView.activeMetric==="dd" && navView.ddunit==="amount";
+}
+
+// Recalculate the explanatory strip for the selected observation, never from future rows.
+const navCycleNames={start:"期初基准",record:"创历史新高",flat:"与前高持平",recovered:"重回前高",
+  breakout:"收复并创新高",low:"本轮新低",lowTie:"再触本轮低点",below:"回撤中"};
+
+function showDrawdownContext(r) {
+  const cash=navCashDrawdown(), base=portfolio.base;
+  const c=cash?r.profitCycle:r.returnCycle;
+  const unit=v=>cash?navNumber("pnl",v)+" "+base:navNumber("return",100*v);
+  const title=cash?"累计净损益":"累计收益率";
+  const dates=r.date+" 相对 "+c.referenceDate;
+  const status=["当前状态",navCycleNames[c.state],r.date];
+  const high=[title+"高点",unit(c.high),c.highDate];
+  let cells;
+  if (c.state==="start") {
+    cells=[status,[title,unit(c.high),"首个估值点"]];
+  } else if (c.ratio===null) {
+    cells=[status,high,["上次高点",unit(c.reference),c.referenceDate],
+      [cash?"较上次高点增加":"较上次高点涨幅",unit(c.advance),dates],
+      c.streak ? ["连续创新高",c.streak+" 期","按估值记录统计"] : ["连续持平",c.ties+" 期","按估值记录统计"]];
+  } else {
+    const done=c.ratio===1;
+    const gap=done ? [c.state==="breakout"?"超过前高":"重回前高用时",
+      c.state==="breakout"?unit(c.advance):((navCutoff(r.date)-navCutoff(c.referenceDate))/navDayMs)+" 天",dates]
+      : [cash?"回到前高还需赚":"回到前高还需涨",unit(c.needed),dates];
+    cells=[[title+"前高",unit(c.reference),c.referenceDate],
+      ["本轮低点",c.lowDate,"截至 "+r.date],
+      [cash?"从低点回升":"从低点反弹",unit(c.rebound),"自 "+c.lowDate+" 起"],
+      gap,["回撤修复比例",navRecoveryText(c.ratio),null]];
+  }
+  const panel=by("nav-dd-context");
+  panel.dataset.state=c.state;
+  panel.innerHTML=cells.map(([label,value,note])=>
+    '<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd><dd class="work-note">'+
+      (note===null ? '<progress aria-label="回撤修复比例" max="1" value="'+c.ratio+'"></progress>' : esc(note).replace(/\d{4}-\d{2}-\d{2}/g,"<time>$&</time>"))+
+      '</dd></div>').join("");
 }
 
 function showNavPoint() {
-  plotPoint(navView,by("nav-history-readout"),fmt);
+  const el=by("nav-history-readout"),metric=navView.activeMetric;
+  const money=metric==="market" || metric==="pnl" || navCashDrawdown();
+  plotPoint(navView,el,v=>navNumber(navCashDrawdown()?"pnl":metric,v));
+  const plot=navView.plot;
+  if (!plot) return;
+  const index=Math.min(navView.selected??plot.points.length-1,plot.points.length-1);
+  const point=plot.points[index], r=point[5];
+  if (money) {
+    if (!plot.candle) el.append(" "+portfolio.base);
+    if (navView.selected!==null) {
+      plot.tipValue.append(" "+portfolio.base);
+      placePlotTip(plot,plot.x(index),plot.y(point[1]));
+    }
+  }
+  if (metric==="dd") {
+    const cash=navCashDrawdown();
+    const cycle=cash?r.profitCycle:r.returnCycle;
+    el.append(" · "+navCycleNames[cycle.state]+(cycle.ratio!==null?" · 前高 "+cycle.referenceDate:""));
+    showDrawdownContext(r);
+    return;
+  }
+  if (!r.ledger || !fnum(r.pnl)) return;
+  if (metric==="return") el.append(" · 本期收益率 "+navNumber("return",100*r.periodReturn));
+  if (metric!=="market" || r.deposits || r.withdrawals) el.append(" · 本期净损益 "+navNumber("pnl",r.pnl)+" "+portfolio.base);
+  if (r.deposits || r.withdrawals) el.append(" · 净入金 "+plus(r.flow)+" "+portfolio.base);
 }
 
 function navWeekAxis(from, to, dateLabel) {
@@ -2589,33 +2799,125 @@ function navWeekAxis(from, to, dateLabel) {
   }};
 }
 
+// Use evenly spaced ticks centred on break-even for signed percentages and P&L.
+// Keep the shared chart scale and cursor positions intact.
+function navPerformanceTicks(target,plot,metric) {
+  const svg=target.querySelector("svg");
+  if (!svg?.querySelectorAll) return;
+  const zero=plot.y(0), unit=zero-plot.y(1);
+  if (!(unit>0)) return;
+  const extent=(plot.bottom-plot.top)/unit;
+  const raw=Math.max(.01,extent/5);
+  const power=10**Math.floor(Math.log10(raw));
+  const step=[1,1.5,2,2.5,3,4,5,7.5,10].map(n=>n*power).find(n=>n>=raw);
+  if (!step) return;
+  const right=plot.width-70, money=metric==="pnl";
+  // Only replace the horizontal grid and its right-axis labels.
+  for (const node of svg.querySelectorAll("line[x1],text:not([text-anchor])")) node.remove();
+  const lines=[];
+  const bottom=Math.ceil((zero-plot.bottom)/unit/step),top=Math.floor((zero-plot.top)/unit/step);
+  for(let i=bottom;i<=top;i++){
+    const value=i*step,pos=plot.y(value);
+    const label=i===0 ? (money?"0":"0%") : (money && Math.abs(value)>=10000
+      ? navAxis.format(value) : fmt(value,Number.isInteger(step)?0:2)+(money?"":"%"));
+    lines.push('<line x1="7" x2="'+right+'" y1="'+pos+'" y2="'+pos+'" stroke="'+(i?'var(--line)':'var(--chart-guide)')+'"'+(i?'':' stroke-dasharray="4 3"')+'/>'
+      +'<text x="'+(right+6)+'" y="'+(pos+4)+'" font-size="11" fill="'+(i?'var(--muted)':'var(--ink)')+'"'+(i?'':' font-weight="650"')+'>'+label+'</text>');
+  }
+  svg.insertAdjacentHTML("afterbegin",lines.join(""));
+}
+
+// Shape, hue and a page-coloured outline keep cash flows separate from the price line.
+function navFlowMarkers(target,plot,rows,legendId){
+  const key=by(legendId);
+  if(!key)return;
+  key.replaceChildren();
+  key.hidden=true;
+  const svg=target.querySelector('svg');
+  if(!plot||!svg||!rows)return;
+  const ns="http://www.w3.org/2000/svg";
+  const labels={in:"净入金",out:"净出金",flat:"同日进出持平"};
+  const used=new Set();
+  function symbol(kind,x,y){
+    const shape=document.createElementNS(ns,kind==="in"?"circle":"path");
+    if(kind==="in")shape.setAttribute("r","4.5");
+    else shape.setAttribute("d",kind==="out"?"M0 -5.9 L5.9 0 0 5.9 -5.9 0Z":"M-4 -4H4V4H-4Z");
+    shape.setAttribute("transform","translate("+x+" "+y+")");
+    shape.setAttribute("fill","var(--cash-"+kind+")");
+    shape.setAttribute("stroke","var(--page)");
+    shape.setAttribute("stroke-linejoin","round");
+    shape.setAttribute("stroke-width","1.5");
+    shape.setAttribute("pointer-events","none");
+    return shape;
+  }
+  plot.points.forEach((point,i)=>{
+    const r=rows[i];
+    if(!r||(!r.deposits&&!r.withdrawals))return;
+    const kind=r.deposits===r.withdrawals?"flat":r.deposits>r.withdrawals?"in":"out";
+    const marker=symbol(kind,plot.x(i),plot.y(point[1]));
+    marker.setAttribute("data-flow",kind);
+    marker.setAttribute("aria-label",r.date+" "+labels[kind]+" "+fmt(Math.abs(r.flow))+" "+portfolio.base);
+    svg.append(marker);
+    used.add(kind);
+  });
+  for(const [kind,label] of Object.entries(labels)){
+    if(!used.has(kind))continue;
+    const entry=document.createElement("span"), icon=document.createElementNS(ns,"svg");
+    icon.setAttribute("width","15");icon.setAttribute("height","15");
+    icon.setAttribute("viewBox","0 0 15 15");icon.setAttribute("aria-hidden","true");
+    icon.append(symbol(kind,7.5,7.5));
+    entry.append(icon,label);
+    key.append(entry);
+  }
+  key.hidden=!used.size;
+}
+
 function drawNavPlot(rows, from, to, base) {
-  const {mode} = navView;
+  const dd=navView.activeMetric==="dd", market=navView.activeMetric==="market";
+  const axisMetric=navCashDrawdown()?"pnl":navView.activeMetric;
+  const mode=dd?"line":navView.mode;
   const candle = mode!=="line", weekly = mode==="week";
   const target = by("nav-history-chart");
   const dateLabel = at => navDate(at).slice(5).replace("-","/");
-  const timeAxis = weekly ? navWeekAxis(from,to,dateLabel) : {timeDomain:[navCutoff(from),navCutoff(to)],timeLabel:dateLabel};
-  const previousDay = mode==="day" ? navDay(portfolio.navHistory,navDate(navCutoff(from)-navDayMs)) : null;
+  const timeAxis = weekly ? navWeekAxis(from,to,dateLabel) : {timeDomain:[navCutoff(from),navCutoff(to)],timeLabel:dateLabel,
+    timeTicks:limit=>{
+      const n=Math.min(limit,rows.length);
+      return Array.from({length:n},(_,i)=>navCutoff(rows[n===1?0:Math.round(i*(rows.length-1)/(n-1))].date));
+    }};
+  const previousDay = market && !rows[0].ledger && mode==="day" ? navDay(portfolio.navHistory,navDate(navCutoff(from)-navDayMs)) : null;
   const prior = previousDay ? navSavedPoints(base,[previousDay])[0] : null;
   target.hidden = false;
+  target.classList.toggle("nav-no-dip",dd && rows.every(r=>r.value===0));
   navView.plot = drawMarketPlot(target,navPlotRows(rows,mode,prior),{
-    ...timeAxis,candle,candleSlot:weekly?navWeekMs:navDayMs,
-    axisLabel:row=>dateLabel(row[0]),axisFormat:value=>navAxis.format(value),axisWidth:62,
+    ...timeAxis,drawdown:dd,ddCurrency:axisMetric==="pnl",...(market?{}:{base:0}),candle,candleSlot:weekly?navWeekMs:navDayMs,
+    axisLabel:row=>dateLabel(row[0]),axisFormat:value=>market ? navAxis.format(value)
+      : axisMetric==="pnl" ? (Math.abs(value)>=10000?navAxis.format(value):fmt(value)) : fmt(value)+"%",axisWidth:70,
     estimated:row=>row[5].estimated,breakLine:navPointBreak,quietCursor:true,
     pointLabel:row=>{
       const info = row[5];
-      const period = weekly && info.first!==info.date ? info.first+" – "+info.date : info.date;
-      return period+(info.mixed?" · 部分回算":info.estimated?" · 回算":info.reconciled?" · 按账重建":"");
+      return weekly && info.first!==info.date ? info.first+" – "+info.date : info.date;
     },
-    comparison:(row,previous)=>candle ? row[2] : previous && !navPointBreak(previous,row) ? previous[1] : null,
-    formatDelta:navDelta,
+    comparison:(row,previous)=>candle ? row[2] : !market ? 0
+      : previous && !navPointBreak(previous,row) ? previous[1] : null,
+    formatDelta:market ? (value,before)=>"市值变动 "+plus(value-before) : null,
   });
-  target.hidden = !navView.plot;
+  const plot=navView.plot;
+  if (plot && !market && !dd) navPerformanceTicks(target,plot,axisMetric);
+  navFlowMarkers(target,plot,candle?null:rows,"nav-flow-key");
+  target.hidden = !plot;
   by("nav-history-chart-empty").hidden = Boolean(navView.plot);
   showNavPoint();
 }
 
+function restoreNavRange(){
+  const next=localRead(analysisPreferencesKey,{}).navRange??"ledger";
+  if(next===navView.range||!(next==="ledger"||Object.hasOwn(navRangeMonths,next)||["ytd","mtd"].includes(next)))return;
+  navView.selected=null;
+  analysisPreferences.navRange=next;
+  syncAnalysisRanges();
+  draw();
+}
 function initNavChart() {
+  if(by("nav-history")||by("rr-range"))window.addEventListener("pageshow",e=>{if(e.persisted)restoreNavRange()});
   const chart = by("nav-history-chart");
   if (!chart) return;
   bindPlot(chart,navView,showNavPoint);
@@ -2624,21 +2926,21 @@ function initNavChart() {
     const selectedValue = button=>button.getAttribute("data-nav-"+field);
     for (const button of buttons) button.addEventListener("click",()=>{
       const value = selectedValue(button);
-      if (navView[field]===value) return;
+      if (navView[field]===value && (field!=="metric" || navView.activeMetric===value)) return;
       navView[field] = value;
       if (field==="range") saveAnalysisPreference("navRange",value);
-      navView.selected = null;
+      if (field!=="ddunit") navView.selected = null;
       for (const option of buttons) option.setAttribute("aria-pressed",String(selectedValue(option)===value));
       renderNavHistory(portfolio.base,demo);
     });
   };
   bindChoices("range");
   bindChoices("mode");
+  bindChoices("metric");
+  bindChoices("ddunit");
   new ResizeObserver(()=>{
     if (navView.plot && (chart.clientWidth!==navView.plot.width || chart.clientHeight!==navView.plot.height)) {
-      const now = Date.now();
-      const {from,to} = navRangeDates(navView.range,now);
-      drawNavPlot(navSavedPoints(portfolio.base,navDays(portfolio.navHistory,now)),from,to,portfolio.base);
+      renderNavHistory(portfolio.base,demo);
     }
   }).observe(chart);
 }
@@ -2646,48 +2948,70 @@ function initNavChart() {
 function renderNavHistory(base, isDemo) {
   renderExportAvailability();
   if (!by("nav-history")) return;
-  by("nav-history").hidden = isDemo;
+  by("nav-history").hidden=isDemo;
   if (isDemo) return;
-  const now = Date.now();
-  const {from,to} = navRangeDates(navView.range,now);
-  const days = navDays(portfolio.navHistory,now);
-  const rows = navSavedPoints(base,days);
-  const last = rows.at(-1);
-  by("nav-history-status").textContent = navStorageError ? "浏览器无法保存每日估值。"
-    : navMessage || (!last ? (portfolio.navHistory ? "此区间暂无完整估值。" : "保存持仓后开始记录。") : "");
-  by("nav-history-data").hidden = !last;
-  const {mode} = navView;
-  const method = mode==="day" ? "日 K 的开收分别取前一日和当日 06:00 净值，高低取这两个值的范围。浅色标记回算。"
-    : mode==="week" ? "周 K 按自然周等宽排列，取该周已有估值的首值、最高值、最低值和末值。浅色标记含回算的周。"
-    : "实线按录入或对账重建的持仓估值。虚线按参考持仓回算。缺少行情或汇率的日期留空。";
-  by("nav-history-method").textContent = method+" 账面市值含出入金，优先使用同币种流水估值，重建区间无流水的周末沿用上期。投资回撤按剔除出入金后的历史高点计算。";
-  if (!last) {
-    navView.plot = null;
-    return;
+  const now=Date.now(), book=readPrivateJournal(), series=reconciledRiskSeries(book,base);
+  const {points,investment,requested}=navFlowWindow(book,series,base,navView.range,now);
+  renderNavBridge(investment);
+  const s=investment.summary;
+  const metric=s ? navView.metric : "market";
+  navView.activeMetric=metric;
+  const market=metric==="market", dd=metric==="dd";
+  for (const option of document.querySelectorAll("[data-nav-metric]")) {
+    const key=option.getAttribute("data-nav-metric");
+    option.disabled=!s && key!=="market";
+    option.setAttribute("aria-pressed",String(key===metric));
   }
-  const recorded = rows.filter(row=>!row.estimated);
-  const period = recorded.length ? recorded : rows;
-  let peak = 0, drawdown = 0;
-  for (const {value} of period) {
-    peak = Math.max(peak,value);
-    if (peak > 0) drawdown = Math.min(drawdown,value/peak-1);
-  }
-  const opening = period[0].value, closing = period.at(-1).value;
-  const change = period.length>1 ? " · "+(recorded.length ? "记录市值变化" : "回算市值变化")+" "
-    +'<span class="'+tone(closing-opening)+'">'+esc(navDelta(closing,opening))+'</span>'
-    +" · 含出入金的市值降幅 "+esc(pctText(drawdown*100))+"（"+esc(period[0].date+" – "+period.at(-1).date)+"）" : "";
-  by("nav-history-summary").innerHTML = esc(fmt(last.value)+" "+base+(last.estimated?" · 回算":last.reconciled?" · 按账重建":""))+change;
+  by("nav-modes").hidden=dd;
+  const cash=navCashDrawdown();
+  by("nav-dd-units").hidden=!dd;
+  by("nav-dd-context").hidden=!dd;
+  const rows=market ? points : investment.rows.map(r=>({...r,value:dd ? (cash?r.pnlDrawdown:100*r.drawdown)
+    : metric==="pnl" ? r.cumulativePnl : 100*r.cumulativeReturn}));
+  const last=rows.at(-1);
+  const notices=[];
+  if (!s) notices.push(series.state==="ready" ? "所选区间没有足够的估值记录，切换到「全期」查看投资表现。" : realRiskMessage(series)+" 仅展示账户市值。");
+  else if (investment.to<requested.to) notices.push("投资表现截至 "+investment.to+"。后续行情仅用于账户市值。");
+  if (market && navStorageError) notices.push("浏览器无法保存每日估值。");
+  if (market && navMessage && (!s || requested.to>series.to || requested.from<series.from)) notices.push(navMessage);
+  if (!last) notices.push("此区间暂无可显示的估值。");
+  by("nav-history-status").textContent=notices.join(" ");
+  by("nav-history-data").hidden=!last;
+  const mode=dd?"line":navView.mode;
+  const guidance={
+    return:"区间起点为 0%。逐期剔除外部资金（"+(series.depositStart?"期初入金、期末出金":"期末出入金")+"），再把各期收益率复合计算。资金投入的时间和金额会影响净损益。",
+    pnl:"累计净损益 ＝ 当前市值 − 区间期初市值 − 累计净入金。包括持仓浮盈浮亏，账户之间互转不计入出入金。",
+    dd:(cash?"金额回撤为累计净损益减去此前最高累计净损益，已扣除外部净入金。"
+      :"百分比回撤衡量剔除出入金后，组合从历史高点下跌的比例。")
+      +" 两种模式各自从首条记录追踪高点，同高取最近一次。切换区间保留此前高点。修复比例在本轮低点为 0%，首次收复时为 100%。无回撤时显示高点状态。",
+    market:"账户市值包含出入金。记录覆盖期外按新加坡时间 06:00 的可用行情估值，虚线表示按持仓回算。"
+  };
+  by("nav-history-method").textContent=guidance[metric]
+    +(s?.rebuilt?" 部分估值根据券商结单和持仓估算，详见每日估值明细。":"")
+    +(mode==="week"?" 周 K 取当周已有估值的首、高、低、末值。":mode==="day"?" 日 K 以相邻估值为开收，高低取两者范围。":"");
+  if (!last) { by("nav-flow-key").hidden=true; navView.plot=null; by("nav-history-summary").textContent=""; by("nav-history-readout").textContent=""; return; }
+  const from=rows[0].date, to=last.date;
+  const title={market:"账户市值",dd:cash?"净损益回撤":"收益率回撤",pnl:"累计净损益",return:"累计收益率"}[metric];
+  by("nav-history-summary").textContent=title+"　"+navNumber(cash?"pnl":metric,last.value)+(market || cash || metric==="pnl"?" "+base:"");
+  by("nav-history-chart").setAttribute("aria-label",title+"，使用左右方向键查看估值");
   drawNavPlot(rows,from,to,base);
-  const dateLabel = from===to ? to : from+" – "+to;
-  const coverage = navView.range==="year" || rows.length<days.length ? " · "+rows.length+" / "+days.length+" 天" : "";
-  by("nav-history-dates").textContent = dateLabel+coverage;
-  const unit = mode==="day" ? "日 K 线 · 变动较前一日"
-    : mode==="week" ? "周 K 线 · 变动较该周首值" : "日净值 · 变动较前一日";
-  by("nav-history-unit").textContent = "每日 06:00 新加坡时间 · "+unit;
-  table("nav-history-table",["估值日","净值 · "+base,"估值依据"],rows.slice().reverse().map(row=>{
-    const sources = (row.sources ?? []).filter(source=>Object.hasOwn(navPriceSources,source)).map(source=>navPriceSources[source]);
-    return [td(esc(row.date)),td(fmt(row.value)),td((row.journal?"流水估值":row.carry?"周末沿用":row.estimated?"回算":row.reconciled?"按账重建":"持仓记录")+(sources.length?" · 含"+sources.join("、"):""))];
-  }));
+  by("nav-history-dates").textContent=from+" – "+to+" · "+rows.length+" 个估值点";
+  by("nav-history-unit").textContent=market?"含出入金 · "+base:dd?(cash?"相对累计净损益前高 · "+base:"相对累计收益率前高"):metric==="pnl"?"剔除出入金 · "+base:"时间加权 · 剔除出入金";
+  if (market) {
+    table("nav-history-table",["估值日","账户市值 · "+base,"估值依据"],rows.slice().reverse().map(r=>{
+      const sources=(r.sources??[]).filter(k=>Object.hasOwn(navPriceSources,k)).map(k=>navPriceSources[k]);
+      return [td(esc(r.date)),td(fmt(r.value)),td(navSource(r)
+        +(sources.length?" · 含"+sources.join("、"):""))];
+    }));
+  } else {
+    table("nav-history-table",["估值日","账户市值 · "+base,"净入金","本期净损益","累计净损益","本期收益率","累计收益率","回撤率","收益率修复比例","回撤金额 · "+base,"金额修复比例","估值依据"],
+      investment.rows.slice().reverse().map(r=>[td(esc(r.date)),td(fmt(r.nav)),td(fnum(r.priorNav)?plus(r.flow):"期初"),
+        td(navNumber("pnl",r.pnl),tone(r.pnl)),td(navNumber("pnl",r.cumulativePnl),tone(r.cumulativePnl)),
+        td(fnum(r.priorNav)?navNumber("return",100*r.periodReturn):"—",tone(r.periodReturn)),
+        td(navNumber("return",100*r.cumulativeReturn),tone(r.cumulativeReturn)),
+        td(navNumber("dd",100*r.drawdown),tone(r.drawdown)),td(esc(navRecoveryText(r.recoveryRatio))),
+        td(navNumber("pnl",r.pnlDrawdown),tone(r.pnlDrawdown)),td(esc(navRecoveryText(r.pnlRecoveryRatio))),td(navSource(r))]));
+  }
 }
 
 </script>
@@ -4159,16 +4483,8 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
   const journal = !demo ? readPrivateJournal() : emptyJournal();
   const realSeries = reconciledRiskSeries(journal,base);
   const exportNav = range=>{
-    const days = navDays(portfolio.navHistory,now,range);
-    const requested=navRangeDates(range,now);
-    const points=navSavedPoints(base,days);
-    if(realSeries.latest?.source==="live"){
-      const last=realSeries.latest;
-      if(last.date>requested.to)requested.to=last.date;
-      if(points.at(-1)?.date===last.date)points.pop();
-      if(last.date>=requested.from)points.push({date:last.date,value:last.nav,source:"live"});
-    }
-    return {range,requested,expected:Math.max(days.length,points.length),points};
+    const {requested,expected,points,investment}=navFlowWindow(journal,realSeries,base,range,now);
+    return {range,requested,expected,points,investment};
   };
   const performance = exportPerformanceWindow(performanceView.range,analysisDataset(performanceView.range,now));
   const riskAttribution = exportPerformanceWindow(riskView.range,risk);
@@ -4241,10 +4557,13 @@ function exportAnalysis(mode,emit=downloadPortfolioFile) {
 }
 
 function syncAnalysisRanges() {
-  for (const [key,view,attribute] of [["navRange",navView,"data-nav-range"],
+  for (const [key,view,attribute] of [["navRange",navView,"data-rr-range"],
     ["performanceRange",performanceView,"data-performance-range"],["riskRange",riskView,"data-risk-range"]]) {
     const range = analysisPreferences[key];
-    if (Object.hasOwn(navRangeMonths,range) || ["mtd","ytd"].includes(range)) view.range = range;
+    if ((key==="navRange" && range==="ledger") || Object.hasOwn(navRangeMonths,range) || ["mtd","ytd"].includes(range)) {
+      if(key==="navRange" && view.range!==range)realRiskView.selected=null;
+      view.range=range;
+    }
     for (const button of document.querySelectorAll("["+attribute+"]")) button.setAttribute("aria-pressed",String(button.getAttribute(attribute)===view.range));
   }
 }
@@ -4790,7 +5109,7 @@ function readLedgerRows(list) {
 function renderCashBridge(book) {
   const host=by("cash-bridge");
   if (!host) return;
-  const series=riskWindow(reconciledRiskSeries(book,portfolio.base));
+  const series=riskWindow(reconciledRiskSeries(book,portfolio.base),book);
   const archive=book.rawLedger ?? [];
   const detail=by("broker-ledger-raw");
   if (detail) {
@@ -4820,7 +5139,7 @@ function renderCashBridge(book) {
   const asBase=e=>e.currency===base?e.amount:e.conversion.amount;
   const sumBy=kind=>cash.filter(e=>e.kind===kind).reduce((s,e)=>s+asBase(e),0);
   const incoming=sumBy("deposit"), outgoing=sumBy("withdrawal"), net=incoming-outgoing;
-  const pnl=latest.nav-rows[0].nav-net;
+  const pnl=latest.cumulativePnl;
   const moves=rows.flatMap((r,i)=>{
     const events=cash.filter(e=>e.date===r.date);
     if (!i || !events.length) return [];
@@ -5240,35 +5559,23 @@ function realRiskCurrency(value) {
   return fnum(value) ? fmt(value) + " " + portfolio.base : "—";
 }
 
-let rrMode="unit", rrRange="ledger";
-// Keep the full history for the risk limit and all simulations. Only slice the display.
-function riskWindow(series,now=Date.now()){
-  if(series.state!=="ready" || rrRange==="ledger")return series;
-  const {from,to}=navRangeDates(rrRange,now);
-  const end=series.latest.source==="live" && series.to>to ? series.to : to;
-  const start=series.rows.findIndex(r=>r.date>=from && r.date<=end);
-  if(start<0)return {state:"outside"};
-  const offset=Math.max(0,start-1);
-  const rows=series.rows.slice(offset).filter(r=>r.date<=end);
-  if(rows.length<2)return {state:"outside"};
-  // Opening balance already includes all flows through that date.
-  rows[0]={...rows[0],flow:0};
-  const latest=rows.at(-1);
-  return {...series,rows,from:rows[0].date,to:latest.date,latest,offset,
-    maxDrawdown:rows.reduce((v,r)=>Math.min(v,r.drawdown),0)};
+let rrMode="unit";
+// Use exactly the same opening, cash flows and full-history peaks as the portfolio chart.
+function riskWindow(series,book){
+  if(series.state!=="ready")return series;
+  const {investment}=navFlowWindow(book,series,series.base,navView.range,Date.now());
+  if(investment.state!=="ready")return {state:"outside"};
+  const {rows,from,to,summary}=investment;
+  return {...series,rows,from,to,latest:rows.at(-1),maxDrawdown:summary.maxDrawdown,
+          rebuilt:summary.rebuilt,offset:series.rows.findIndex(r=>r.date===from)};
 }
 const rrFormat=n=>rrMode==="unit"?pctText(n):rrMode==="dd"?fmt(n,2)+"%":rrMode==="pnl"?plus(n):fmt(n,2);
 function renderRealRiskChart() {
   const panel=by("real-risk-series"), result=realRiskView.window;
   if (!panel || panel.hidden || result?.state!=="ready") return;
-  const rows=result.rows, initial=rows[0];
-  let net=0;
-  const points=rows.map(r=>{
-    net+=r.flow;
-    const y=rrMode==="dd"?r.drawdown*100:rrMode==="nav"?r.nav:
-      rrMode==="pnl"?r.nav-initial.nav-net:(r.value/initial.value-1)*100;
-    return [navCutoff(r.date),y];
-  });
+  const rows=result.rows;
+  const points=rows.map(r=>[navCutoff(r.date),rrMode==="dd"?r.drawdown*100:
+    rrMode==="nav"?r.nav:rrMode==="pnl"?r.cumulativePnl:r.cumulativeReturn*100]);
   const target=by("real-risk-chart");
   target.setAttribute("aria-label",by("rr-"+rrMode).textContent+"走势，使用左右方向键查看记录");
   const percent=rrMode==="unit"||rrMode==="dd";
@@ -5277,6 +5584,7 @@ function renderRealRiskChart() {
     axisFormat:n=>percent?fmt(n,1)+"%":fmt(n,0),
     axisLabel:r=>navDate(r[0]).slice(5).replace("-","/"),pointLabel:r=>navDate(r[0]),quietCursor:true
   });
+  navFlowMarkers(target,realRiskView.plot,rows,"rr-flow-key");
   showRealRiskPoint();
 }
 function showRealRiskPoint() {
@@ -5371,7 +5679,7 @@ function renderRealRisk(book) {
     renderRealBudget();
   }
   if (!status) return;
-  const visible=riskWindow(series);
+  const visible=riskWindow(series,book);
   if(realRiskView.window?.from!==visible.from || realRiskView.window?.to!==visible.to)realRiskView.selected=null;
   realRiskView.window=visible;
   const hasWindow=visible.state==="ready";
@@ -5382,14 +5690,14 @@ function renderRealRisk(book) {
   by("real-risk-series").hidden = !hasWindow;
   renderRealDrawdown(series);
   if (!ready) {realRiskView.plot=null;return;}
-  const intervalReturn=hasWindow ? (visible.latest.value/visible.rows[0].value-1)*100 : null;
+  const intervalReturn=hasWindow ? visible.latest.cumulativeReturn*100 : null;
   if(!hasWindow)realRiskView.plot=null;
   realRiskMetrics("real-risk-metrics", [
     ["最新估值",realRiskCurrency(series.latest.nav)],
     ["全期收益率高点",pctText((series.peak.value / series.rows[0].value - 1)*100)],
     ["折算前高市值",realRiskCurrency(series.equivalentPeak)],
     ["最新估算回撤",performancePercent(series.latest.drawdown)+(series.latest.drawdown===0?" · 位于高点":"")],
-    [rrRange==="ledger"?"历史最大回撤":"区间最深回撤",hasWindow?performancePercent(visible.maxDrawdown):"—"],
+    [navView.range==="ledger"?"历史最大回撤":"区间最深回撤",hasWindow?performancePercent(visible.maxDrawdown):"—"],
     ["累计收益率",hasWindow?pctText(intervalReturn):"—",intervalReturn],
   ]);
   const date=document.createElement("small");
@@ -5410,7 +5718,8 @@ function saveRealBudgetSettings(settings) {
 function initRealRisk() {
   const ranges=document.querySelectorAll("[data-rr-range]");
   for(const option of ranges)option.addEventListener("click",()=>{
-    rrRange=option.dataset.rrRange;
+    navView.range=option.dataset.rrRange;
+    saveAnalysisPreference("navRange",navView.range);
     for(const el of ranges)el.setAttribute("aria-pressed",String(el===option));
     realRiskView.selected=null;
     const book=demo?emptyJournal():readPrivateJournal();

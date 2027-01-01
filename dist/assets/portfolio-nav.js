@@ -621,6 +621,51 @@ function navPerformanceTicks(target,plot,metric) {
   svg.insertAdjacentHTML("afterbegin",lines.join(""));
 }
 
+// Shape, hue and a page-coloured outline keep cash flows separate from the price line.
+function navFlowMarkers(target,plot,rows,legendId){
+  const key=by(legendId);
+  if(!key)return;
+  key.replaceChildren();
+  key.hidden=true;
+  const svg=target.querySelector('svg');
+  if(!plot||!svg||!rows)return;
+  const ns="http://www.w3.org/2000/svg";
+  const labels={in:"净入金",out:"净出金",flat:"同日进出持平"};
+  const used=new Set();
+  function symbol(kind,x,y){
+    const shape=document.createElementNS(ns,kind==="in"?"circle":"path");
+    if(kind==="in")shape.setAttribute("r","4.5");
+    else shape.setAttribute("d",kind==="out"?"M0 -5.9 L5.9 0 0 5.9 -5.9 0Z":"M-4 -4H4V4H-4Z");
+    shape.setAttribute("transform","translate("+x+" "+y+")");
+    shape.setAttribute("fill","var(--cash-"+kind+")");
+    shape.setAttribute("stroke","var(--page)");
+    shape.setAttribute("stroke-linejoin","round");
+    shape.setAttribute("stroke-width","1.5");
+    shape.setAttribute("pointer-events","none");
+    return shape;
+  }
+  plot.points.forEach((point,i)=>{
+    const r=rows[i];
+    if(!r||(!r.deposits&&!r.withdrawals))return;
+    const kind=r.deposits===r.withdrawals?"flat":r.deposits>r.withdrawals?"in":"out";
+    const marker=symbol(kind,plot.x(i),plot.y(point[1]));
+    marker.setAttribute("data-flow",kind);
+    marker.setAttribute("aria-label",r.date+" "+labels[kind]+" "+fmt(Math.abs(r.flow))+" "+portfolio.base);
+    svg.append(marker);
+    used.add(kind);
+  });
+  for(const [kind,label] of Object.entries(labels)){
+    if(!used.has(kind))continue;
+    const entry=document.createElement("span"), icon=document.createElementNS(ns,"svg");
+    icon.setAttribute("width","15");icon.setAttribute("height","15");
+    icon.setAttribute("viewBox","0 0 15 15");icon.setAttribute("aria-hidden","true");
+    icon.append(symbol(kind,7.5,7.5));
+    entry.append(icon,label);
+    key.append(entry);
+  }
+  key.hidden=!used.size;
+}
+
 function drawNavPlot(rows, from, to, base) {
   const dd=navView.activeMetric==="dd", market=navView.activeMetric==="market";
   const axisMetric=navCashDrawdown()?"pnl":navView.activeMetric;
@@ -652,28 +697,22 @@ function drawNavPlot(rows, from, to, base) {
   });
   const plot=navView.plot;
   if (plot && !market && !dd) navPerformanceTicks(target,plot,axisMetric);
-  if (plot && !candle) {
-    const svg=target.querySelector("svg");
-    plot.points.forEach((row,index)=>{
-      const {deposits,withdrawals}=row[5];
-      if (!deposits && !withdrawals) return;
-      const dot=document.createElementNS("http://www.w3.org/2000/svg","circle");
-      dot.setAttribute("cx",plot.x(index));
-      dot.setAttribute("cy",plot.y(row[1]));
-      dot.setAttribute("r",3.6);
-      dot.setAttribute("stroke","var(--page)");
-      dot.setAttribute("stroke-width",1.5);
-      dot.setAttribute("fill",deposits===withdrawals?"var(--muted)":deposits>withdrawals?"var(--accent)":"#d58621");
-      dot.setAttribute("pointer-events","none");
-      svg.append(dot);
-    });
-  }
+  navFlowMarkers(target,plot,candle?null:rows,"nav-flow-key");
   target.hidden = !plot;
   by("nav-history-chart-empty").hidden = Boolean(navView.plot);
   showNavPoint();
 }
 
+function restoreNavRange(){
+  const next=localRead(analysisPreferencesKey,{}).navRange??"ledger";
+  if(next===navView.range||!(next==="ledger"||Object.hasOwn(navRangeMonths,next)||["ytd","mtd"].includes(next)))return;
+  navView.selected=null;
+  analysisPreferences.navRange=next;
+  syncAnalysisRanges();
+  draw();
+}
 function initNavChart() {
+  if(by("nav-history")||by("rr-range"))window.addEventListener("pageshow",e=>{if(e.persisted)restoreNavRange()});
   const chart = by("nav-history-chart");
   if (!chart) return;
   bindPlot(chart,navView,showNavPoint);
@@ -745,10 +784,7 @@ function renderNavHistory(base, isDemo) {
   by("nav-history-method").textContent=guidance[metric]
     +(s?.rebuilt?" 部分估值根据券商结单和持仓估算，详见每日估值明细。":"")
     +(mode==="week"?" 周 K 取当周已有估值的首、高、低、末值。":mode==="day"?" 日 K 以相邻估值为开收，高低取两者范围。":"");
-  if (!last) { navView.plot=null; by("nav-history-summary").textContent=""; by("nav-history-readout").textContent=""; return; }
-  if (mode==="line" && rows.some(r=>r.deposits || r.withdrawals)) {
-    by("nav-history-method").textContent+=" 蓝点为净入金，橙点为净出金，灰点为同日进出持平。";
-  }
+  if (!last) { by("nav-flow-key").hidden=true; navView.plot=null; by("nav-history-summary").textContent=""; by("nav-history-readout").textContent=""; return; }
   const from=rows[0].date, to=last.date;
   const title={market:"账户市值",dd:cash?"净损益回撤":"收益率回撤",pnl:"累计净损益",return:"累计收益率"}[metric];
   by("nav-history-summary").textContent=title+"　"+navNumber(cash?"pnl":metric,last.value)+(market || cash || metric==="pnl"?" "+base:"");
